@@ -55,6 +55,8 @@ public final class HostContext implements EngineContext {
     private final Map<String, Supplier> suppliers;
     private final Function<Snapshot, Optional<Supplier>> peer;
     private final Function<Snapshot, SortedMap<String, String>> inputStamps;
+    /** The options' hash, once: options never change under an instance (a change makes a new one). */
+    private final String optionsHash;
     private final List<String> audit = new CopyOnWriteArrayList<>();
     private final List<String> log = new CopyOnWriteArrayList<>();
 
@@ -76,6 +78,7 @@ public final class HostContext implements EngineContext {
         this.suppliers = Map.copyOf(suppliers);
         this.peer = peer;
         this.inputStamps = inputStamps;
+        this.optionsHash = Stamping.options(this.options);
     }
 
     @Override
@@ -134,8 +137,9 @@ public final class HostContext implements EngineContext {
 
     @Override
     public Stamp stamp(Snapshot snapshot, Request request) {
-        return new Stamp(descriptor.id(), descriptor.version(), descriptorHash, Stamping.options(options), inputStamps.apply(snapshot),
-                Stamping.request(snapshot, request), request.seed());
+        String carried = request.hashFor(snapshot);                  // the host hashed it already to look the answer up
+        return new Stamp(descriptor.id(), descriptor.version(), descriptorHash, optionsHash, inputStamps.apply(snapshot),
+                carried != null ? carried : Stamping.request(snapshot, request), request.seed());
     }
 
     /** The audit notes the engine wrote, in order. */
@@ -146,6 +150,17 @@ public final class HostContext implements EngineContext {
     /** The log lines the engine wrote, in order. */
     public List<String> logLines() {
         return List.copyOf(log);
+    }
+
+    /** The log lines from {@code from} on (a reader that keeps its place reads only what is new, never the whole log again). */
+    public List<String> logLines(int from) {
+        int n = log.size();
+        return from >= n ? List.of() : List.copyOf(log.subList(Math.max(0, from), n));
+    }
+
+    /** The options' hash as every stamp names it (computed once). */
+    public String optionsHash() {
+        return optionsHash;
     }
 
     public String descriptorHash() {

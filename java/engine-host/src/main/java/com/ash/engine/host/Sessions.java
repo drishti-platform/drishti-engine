@@ -49,9 +49,10 @@ public final class Sessions implements AutoCloseable {
     private final EngineInstance instance;
     private final int hot;
     private final Function<Key, Inputs> inputs;
+    private final java.util.function.Consumer<Key> closed;
     private final Map<Key, Entry> open = new LinkedHashMap<>(16, 0.75f, true);
     private final List<Entry> retiring = new ArrayList<>();
-    private boolean closed;
+    private boolean shut;
 
     private static final class Entry {
         final Key key;
@@ -67,9 +68,18 @@ public final class Sessions implements AutoCloseable {
 
     /** Sessions of {@code instance}; {@code hot}: how many are kept open; {@code inputs}: the host's inputs for a key. */
     public Sessions(EngineInstance instance, int hot, Function<Key, Inputs> inputs) {
+        this(instance, hot, inputs, k -> { });
+    }
+
+    /**
+     * As {@link #Sessions(EngineInstance, int, Function)}; {@code closed} is told each session's key once it is closed (evicted, retired
+     * after going stale, or with every session), so the host releases what it holds for it (its inputs, the answers it kept).
+     */
+    public Sessions(EngineInstance instance, int hot, Function<Key, Inputs> inputs, java.util.function.Consumer<Key> closed) {
         this.instance = instance;
         this.hot = Math.max(1, hot);
         this.inputs = inputs;
+        this.closed = closed;
     }
 
     /** The session of {@code key}, opened when there is none; the caller closes the lease when its call ends. */
@@ -77,7 +87,7 @@ public final class Sessions implements AutoCloseable {
         instance.admit();                                                  // suspended: ENG-5023, even for a session already open
         Entry e;
         synchronized (this) {
-            if (closed) {
+            if (shut) {
                 throw new EngineException("ENG-5020", EngineException.Kind.REFUSED, "the engine's sessions are closed");
             }
             e = open.get(key);
@@ -161,11 +171,11 @@ public final class Sessions implements AutoCloseable {
     }
 
     private void sweep() {
-        List<Session> close = new ArrayList<>();
+        List<Entry> close = new ArrayList<>();
         synchronized (this) {
             retiring.removeIf(e -> {
                 if (e.inUse == 0 && e.session != null) {
-                    close.add(e.session);
+                    close.add(e);
                     return true;
                 }
                 return false;
@@ -175,7 +185,7 @@ public final class Sessions implements AutoCloseable {
     }
 
     private void evict() {
-        List<Session> close = new ArrayList<>();
+        List<Entry> close = new ArrayList<>();
         synchronized (this) {
             var it = open.values().iterator();
             int over = open.size() - hot;
@@ -183,7 +193,7 @@ public final class Sessions implements AutoCloseable {
                 Entry e = it.next();
                 if (e.inUse == 0 && !e.opening && e.session != null) {
                     it.remove();
-                    close.add(e.session);
+                    close.add(e);
                     over--;
                 }
             }
@@ -191,31 +201,33 @@ public final class Sessions implements AutoCloseable {
         close.forEach(this::quietClose);
     }
 
-    private void quietClose(Session s) {
+    private void quietClose(Entry e) {
+        Session s = e.session;
         try {
             instance.within(() -> {
                 s.close();
                 return null;
             });
-        } catch (EngineException e) {
+        } catch (EngineException x) {
             // a session that fails to close is gone from the pool either way
         }
+        closed.accept(e.key);
     }
 
     /** Closes every session; calls in flight should have been cancelled first. */
     @Override
     public void close() {
-        List<Session> all = new ArrayList<>();
+        List<Entry> all = new ArrayList<>();
         synchronized (this) {
-            closed = true;
+            shut = true;
             open.values().forEach(e -> {
                 if (e.session != null) {
-                    all.add(e.session);
+                    all.add(e);
                 }
             });
             retiring.forEach(e -> {
                 if (e.session != null) {
-                    all.add(e.session);
+                    all.add(e);
                 }
             });
             open.clear();

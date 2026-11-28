@@ -80,4 +80,21 @@ class SessionsTest {
         }
         assertThat(c.closed.get()).isEqualTo(c.opened.get());
     }
+
+    @Test
+    void theHostIsToldEachSessionThatClosesOnce() throws Exception {
+        Counting c = new Counting();
+        EngineInstance inst = new EngineInstance("count", c, getClass().getClassLoader());
+        inst.boot(null);
+        java.util.List<Sessions.Key> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        try (Sessions s = new Sessions(inst, 1, k -> null, told::add)) {
+            s.lease(key("2026-01-13"), HostControl.open()).close();
+            s.lease(key("2026-01-14"), HostControl.open()).close();        // the 13th evicted
+            assertThat(told).containsExactly(key("2026-01-13"));
+            s.stale(Snapshot.of(Map.of("date", "2026-01-14")));
+            s.lease(key("2026-01-14"), HostControl.open()).close();        // the stale 14th retired, a fresh one open
+            assertThat(told).containsExactly(key("2026-01-13"), key("2026-01-14"));
+        }
+        assertThat(told).hasSize(3);                                       // and the last with every session
+    }
 }

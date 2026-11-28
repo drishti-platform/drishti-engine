@@ -16,44 +16,208 @@
 package com.ash.engine.host;
 
 import com.ash.engine.Answer;
+import com.ash.engine.ColumnSchema;
+import com.ash.engine.Table;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.function.Predicate;
 
 /**
- * Answers kept by their stamp (specification 13 rule 6): the stamp holds the engine version, descriptor, options, input stamps,
- * request and seed, so a kept answer is served only to the same question over the same data. Least recently used leave first. An
- * interim answer is never kept.
+ * The host's answer cache (specification 13 rule 6), one per host for every engine it runs: a final answer kept by its stamp (engine,
+ * version, descriptor, options, the input stamps of the session that answered, the request with its visibility signature), so a kept
+ * answer is served only to the same question over the same data and the same rows. Bounded by bytes: each entry weighs its tables'
+ * arrays and what the host keeps derived from it ({@link Kept#shaped}, {@link #grow}); least recently used leave first while the total
+ * passes the maximum ({@link #maximum}, set by the host's memory budget). An interim answer is never kept. Entries leave eagerly when
+ * their session closes or goes stale, when their engine restarts or its options change, and by the operator ({@link #removeIf}).
  */
 public final class AnswerCache {
 
-    private final int entries;
-    private final LinkedHashMap<String, Answer> map;
+    /**
+     * One kept answer: the answer, the engine and snapshot it belongs to, and the values the host derived from it ({@code shaped}: built
+     * once per answer by whoever reads it, reachable only through the same stamp, evicted, purged and counted with the answer).
+     */
+    public static final class Kept {
 
-    public AnswerCache(int entries) {
-        this.entries = Math.max(1, entries);
-        this.map = new LinkedHashMap<>(16, 0.75f, true) {
-            private static final long serialVersionUID = 1L;
+        private final Answer answer;
+        private final String engine;
+        private final String snapshot;
+        private final ConcurrentMap<String, Object> shaped = new ConcurrentHashMap<>();
+        private long bytes;
 
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<String, Answer> e) {
-                return size() > AnswerCache.this.entries;
-            }
-        };
+        Kept(Answer answer, String engine, String snapshot, long bytes) {
+            this.answer = answer;
+            this.engine = engine;
+            this.snapshot = snapshot;
+            this.bytes = bytes;
+        }
+
+        public Answer answer() {
+            return answer;
+        }
+
+        public String engine() {
+            return engine;
+        }
+
+        /** The snapshot's text ({@code Snapshot.text()}) the answer was asked for. */
+        public String snapshot() {
+            return snapshot;
+        }
+
+        /** The values derived from this answer, by name; add through {@link AnswerCache#grow} so their bytes are counted. */
+        public ConcurrentMap<String, Object> shaped() {
+            return shaped;
+        }
+
+        public synchronized long bytes() {
+            return bytes;
+        }
+    }
+
+    private final LinkedHashMap<String, Kept> map = new LinkedHashMap<>(64, 0.75f, true);
+    private volatile long maximum;
+    private long bytes;
+    private long evictions;
+
+    /** @param maximumBytes the most bytes kept (at least one entry is always kept) */
+    public AnswerCache(long maximumBytes) {
+        this.maximum = Math.max(1, maximumBytes);
     }
 
     /** The answer kept for {@code stampText}, or null. */
-    public synchronized Answer get(String stampText) {
+    public synchronized Kept get(String stampText) {
         return map.get(stampText);
     }
 
-    /** Keeps a final answer under its own stamp. */
-    public synchronized void put(Answer a) {
-        if (a != null && a.stamp() != null && a.status() != com.ash.engine.Status.INTERIM) {
-            map.put(a.stamp().text(), a);
+    /**
+     * Keeps a final answer under its own stamp for {@code engine} and {@code snapshot}; returns what is kept for that stamp (the one
+     * already there when another caller kept it first), or null when the answer is not kept (interim, no stamp).
+     */
+    public synchronized Kept put(Answer a, String engine, String snapshot) {
+        if (a == null || a.stamp() == null || a.status() == com.ash.engine.Status.INTERIM) {
+            return null;
         }
+        String key = a.stamp().text();
+        Kept have = map.get(key);
+        if (have != null) {
+            return have;
+        }
+        Kept k = new Kept(a, engine, snapshot, weigh(a) + key.length() * 2L + 160);
+        map.put(key, k);
+        bytes += k.bytes;
+        trim();
+        return k;
+    }
+
+    /** Counts {@code delta} more bytes for a kept answer (a value derived from it was added); trims when over the maximum. */
+    public synchronized void grow(Kept k, long delta) {
+        if (map.get(k.answer.stamp().text()) != k) {
+            return;                                                     // evicted meanwhile: nothing counted
+        }
+        synchronized (k) {
+            k.bytes += delta;
+        }
+        bytes += delta;
+        trim();
+    }
+
+    /** Removes every entry that {@code which} selects (an engine's, a snapshot's, a business date's); returns how many. */
+    public synchronized int removeIf(Predicate<Kept> which) {
+        int n = 0;
+        for (Iterator<Kept> it = map.values().iterator(); it.hasNext(); ) {
+            Kept k = it.next();
+            if (which.test(k)) {
+                it.remove();
+                bytes -= k.bytes();
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** Sets the most bytes kept (the host's memory budget gives each cache its share) and trims to it. */
+    public synchronized void maximum(long maximumBytes) {
+        this.maximum = Math.max(1, maximumBytes);
+        trim();
+    }
+
+    public long maximum() {
+        return maximum;
+    }
+
+    public synchronized long bytes() {
+        return bytes;
     }
 
     public synchronized int size() {
         return map.size();
+    }
+
+    /** Entries removed to stay within the maximum since the cache was made. */
+    public synchronized long evictions() {
+        return evictions;
+    }
+
+    /** The entries of one engine: their count and bytes. */
+    public synchronized long[] of(String engine) {
+        long n = 0;
+        long b = 0;
+        for (Kept k : map.values()) {
+            if (k.engine.equals(engine)) {
+                n++;
+                b += k.bytes();
+            }
+        }
+        return new long[] {n, b};
+    }
+
+    private void trim() {
+        Iterator<Kept> it = map.values().iterator();
+        while (bytes > maximum && map.size() > 1 && it.hasNext()) {
+            Kept k = it.next();
+            it.remove();
+            bytes -= k.bytes();
+            evictions++;
+        }
+    }
+
+    /** An answer's weight: its tables' arrays (8 bytes a number, the texts' characters, the lists' items) and a fixed part per row. */
+    public static long weigh(Answer a) {
+        long b = 64;
+        for (Table t : a.tables()) {
+            int rows = t.rows();
+            b += 64;
+            for (ColumnSchema c : t.schema().columns()) {
+                b += 16;
+                switch (c.carrier()) {
+                    case TEXT -> {
+                        String[] s = t.texts(c.name());
+                        b += 16L + 4L * rows;
+                        for (int i = 0; s != null && i < s.length; i++) {
+                            b += s[i] == null ? 0 : 40 + s[i].length();
+                        }
+                    }
+                    case INTEGER, NUMBER -> b += 16L + 8L * rows;
+                    case FLAG -> b += 16L + rows;
+                    case LIST -> {
+                        double[][] l = t.lists(c.name());
+                        b += 16L + 4L * rows;
+                        for (int i = 0; l != null && i < l.length; i++) {
+                            b += l[i] == null ? 0 : 16 + 8L * l[i].length;
+                        }
+                    }
+                }
+            }
+        }
+        return b;
+    }
+
+    /** The stamps kept now, least recently used first (for a test or an operator's listing). */
+    public synchronized List<String> keys() {
+        return new ArrayList<>(map.keySet());
     }
 }
