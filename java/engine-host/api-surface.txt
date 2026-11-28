@@ -27,6 +27,7 @@ class public final record com.ash.engine.host.Certificate
 class public final record com.ash.engine.host.EngineFile
 class public final record com.ash.engine.host.Problem
 class public final record com.ash.engine.host.Provided
+class public static final class com.ash.engine.host.AnswerCache$Kept
 class public static final enum com.ash.engine.host.EngineLib$State
 class public static final enum com.ash.engine.host.StartChecks$Trust
 class public static final record com.ash.engine.host.EngineFile$Access
@@ -54,10 +55,25 @@ class public static final record com.ash.engine.host.StartChecks$Verdict
 com.ash.engine.host.Admission :: public com.ash.engine.host.Admission$Permit com.ash.engine.host.Admission.admit(com.ash.engine.RequestClass,java.lang.String) throws com.ash.engine.EngineException
 com.ash.engine.host.Admission :: public com.ash.engine.host.Admission(java.util.Map<java.lang.String, java.lang.Integer>)
 com.ash.engine.host.Admission$Permit :: public abstract void com.ash.engine.host.Admission$Permit.close()
-com.ash.engine.host.AnswerCache :: public com.ash.engine.host.AnswerCache(int)
-com.ash.engine.host.AnswerCache :: public synchronized com.ash.engine.Answer com.ash.engine.host.AnswerCache.get(java.lang.String)
+com.ash.engine.host.AnswerCache :: public com.ash.engine.host.AnswerCache(long)
+com.ash.engine.host.AnswerCache :: public long com.ash.engine.host.AnswerCache.maximum()
+com.ash.engine.host.AnswerCache :: public static long com.ash.engine.host.AnswerCache.weigh(com.ash.engine.Answer)
+com.ash.engine.host.AnswerCache :: public synchronized com.ash.engine.host.AnswerCache$Kept com.ash.engine.host.AnswerCache.get(java.lang.String)
+com.ash.engine.host.AnswerCache :: public synchronized com.ash.engine.host.AnswerCache$Kept com.ash.engine.host.AnswerCache.put(com.ash.engine.Answer,java.lang.String,java.lang.String)
+com.ash.engine.host.AnswerCache :: public synchronized int com.ash.engine.host.AnswerCache.removeIf(java.util.function.Predicate<com.ash.engine.host.AnswerCache$Kept>)
 com.ash.engine.host.AnswerCache :: public synchronized int com.ash.engine.host.AnswerCache.size()
-com.ash.engine.host.AnswerCache :: public synchronized void com.ash.engine.host.AnswerCache.put(com.ash.engine.Answer)
+com.ash.engine.host.AnswerCache :: public synchronized java.util.List<java.lang.String> com.ash.engine.host.AnswerCache.keys()
+com.ash.engine.host.AnswerCache :: public synchronized long com.ash.engine.host.AnswerCache.bytes()
+com.ash.engine.host.AnswerCache :: public synchronized long com.ash.engine.host.AnswerCache.evictions()
+com.ash.engine.host.AnswerCache :: public synchronized long com.ash.engine.host.AnswerCache.oversized()
+com.ash.engine.host.AnswerCache :: public synchronized long[] com.ash.engine.host.AnswerCache.of(java.lang.String)
+com.ash.engine.host.AnswerCache :: public synchronized void com.ash.engine.host.AnswerCache.grow(com.ash.engine.host.AnswerCache$Kept,long)
+com.ash.engine.host.AnswerCache :: public synchronized void com.ash.engine.host.AnswerCache.maximum(long)
+com.ash.engine.host.AnswerCache$Kept :: public com.ash.engine.Answer com.ash.engine.host.AnswerCache$Kept.answer()
+com.ash.engine.host.AnswerCache$Kept :: public java.lang.String com.ash.engine.host.AnswerCache$Kept.engine()
+com.ash.engine.host.AnswerCache$Kept :: public java.lang.String com.ash.engine.host.AnswerCache$Kept.snapshot()
+com.ash.engine.host.AnswerCache$Kept :: public java.util.concurrent.ConcurrentMap<java.lang.String, java.lang.Object> com.ash.engine.host.AnswerCache$Kept.shaped()
+com.ash.engine.host.AnswerCache$Kept :: public synchronized long com.ash.engine.host.AnswerCache$Kept.bytes()
 com.ash.engine.host.Budget :: public com.ash.engine.MemoryBudget$Reservation com.ash.engine.host.Budget.reserve(long,java.lang.String) throws com.ash.engine.EngineException
 com.ash.engine.host.Budget :: public com.ash.engine.host.Budget(long)
 com.ash.engine.host.Budget :: public long com.ash.engine.host.Budget.limit()
@@ -325,10 +341,12 @@ com.ash.engine.host.HostContext :: public com.ash.engine.host.Budget com.ash.eng
 com.ash.engine.host.HostContext :: public com.ash.engine.host.HostContext com.ash.engine.host.HostContext.kept(com.ash.engine.Kept)
 com.ash.engine.host.HostContext :: public com.ash.engine.host.HostContext(com.ash.engine.Descriptor,java.util.SortedMap<java.lang.String, java.lang.Object>,java.nio.file.Path,java.time.Clock,java.util.concurrent.ExecutorService,com.ash.engine.host.Budget,java.util.Map<java.lang.String, com.ash.engine.Supplier>,java.util.function.Function<com.ash.engine.Snapshot, java.util.Optional<com.ash.engine.Supplier>>,java.util.function.Function<com.ash.engine.Snapshot, java.util.SortedMap<java.lang.String, java.lang.String>>)
 com.ash.engine.host.HostContext :: public java.lang.String com.ash.engine.host.HostContext.descriptorHash()
+com.ash.engine.host.HostContext :: public java.lang.String com.ash.engine.host.HostContext.optionsHash()
 com.ash.engine.host.HostContext :: public java.nio.file.Path com.ash.engine.host.HostContext.workDir()
 com.ash.engine.host.HostContext :: public java.time.Clock com.ash.engine.host.HostContext.clock()
 com.ash.engine.host.HostContext :: public java.util.List<java.lang.String> com.ash.engine.host.HostContext.auditLines()
 com.ash.engine.host.HostContext :: public java.util.List<java.lang.String> com.ash.engine.host.HostContext.logLines()
+com.ash.engine.host.HostContext :: public java.util.List<java.lang.String> com.ash.engine.host.HostContext.logLines(int)
 com.ash.engine.host.HostContext :: public java.util.Optional<com.ash.engine.Supplier> com.ash.engine.host.HostContext.peer(com.ash.engine.Snapshot)
 com.ash.engine.host.HostContext :: public java.util.Optional<com.ash.engine.Supplier> com.ash.engine.host.HostContext.supplier(java.lang.String)
 com.ash.engine.host.HostContext :: public java.util.concurrent.ExecutorService com.ash.engine.host.HostContext.executor()
@@ -410,6 +428,7 @@ com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.as
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control,java.time.Duration) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control,java.time.Duration,boolean) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>)
+com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>,java.util.function.Consumer<com.ash.engine.host.Sessions$Key>)
 com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.isStale(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.servesStale(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized com.ash.engine.Inputs com.ash.engine.host.Sessions.inputsOf(com.ash.engine.Session)

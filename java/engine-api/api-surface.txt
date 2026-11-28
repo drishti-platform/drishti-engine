@@ -93,6 +93,7 @@ class public static final record com.ash.engine.Filter$In implements com.ash.eng
 class public static final record com.ash.engine.Filter$Not implements com.ash.engine.Filter
 class public static final record com.ash.engine.Filter$Or implements com.ash.engine.Filter
 class public static final record com.ash.engine.Filter$Range implements com.ash.engine.Filter
+class public static final record com.ash.engine.Request$Hash
 com.ash.engine.Aggregate :: public com.ash.engine.Aggregate$Fn com.ash.engine.Aggregate.fn()
 com.ash.engine.Aggregate :: public com.ash.engine.Aggregate(java.lang.String,com.ash.engine.Aggregate$Fn,java.lang.String,java.lang.String)
 com.ash.engine.Aggregate :: public final boolean com.ash.engine.Aggregate.equals(java.lang.Object)
@@ -589,7 +590,10 @@ com.ash.engine.Partial :: public final java.lang.String com.ash.engine.Partial.t
 com.ash.engine.Partial :: public java.lang.String com.ash.engine.Partial.shard()
 com.ash.engine.Partial :: public java.util.List<com.ash.engine.Table> com.ash.engine.Partial.aggregates()
 com.ash.engine.Partitioned :: public abstract com.ash.engine.Partial com.ash.engine.Partitioned.partial(com.ash.engine.Request,com.ash.engine.Shard,com.ash.engine.Control) throws com.ash.engine.EngineException
+com.ash.engine.Request :: public com.ash.engine.Request com.ash.engine.Request.withHash(com.ash.engine.Snapshot,java.lang.String)
+com.ash.engine.Request :: public com.ash.engine.Request$Hash com.ash.engine.Request.hash()
 com.ash.engine.Request :: public com.ash.engine.Request(java.lang.String,java.util.List<java.lang.String>,java.util.SortedMap<java.lang.String, java.lang.Object>,com.ash.engine.Visibility,java.lang.String,long,com.ash.engine.RequestClass)
+com.ash.engine.Request :: public com.ash.engine.Request(java.lang.String,java.util.List<java.lang.String>,java.util.SortedMap<java.lang.String, java.lang.Object>,com.ash.engine.Visibility,java.lang.String,long,com.ash.engine.RequestClass,com.ash.engine.Request$Hash)
 com.ash.engine.Request :: public com.ash.engine.RequestClass com.ash.engine.Request.requestClass()
 com.ash.engine.Request :: public com.ash.engine.Visibility com.ash.engine.Request.visibility()
 com.ash.engine.Request :: public final boolean com.ash.engine.Request.equals(java.lang.Object)
@@ -597,10 +601,17 @@ com.ash.engine.Request :: public final int com.ash.engine.Request.hashCode()
 com.ash.engine.Request :: public final java.lang.String com.ash.engine.Request.toString()
 com.ash.engine.Request :: public java.lang.Object com.ash.engine.Request.param(java.lang.String)
 com.ash.engine.Request :: public java.lang.String com.ash.engine.Request.actor()
+com.ash.engine.Request :: public java.lang.String com.ash.engine.Request.hashFor(com.ash.engine.Snapshot)
 com.ash.engine.Request :: public java.lang.String com.ash.engine.Request.id()
 com.ash.engine.Request :: public java.util.List<java.lang.String> com.ash.engine.Request.outputs()
 com.ash.engine.Request :: public java.util.SortedMap<java.lang.String, java.lang.Object> com.ash.engine.Request.params()
 com.ash.engine.Request :: public long com.ash.engine.Request.seed()
+com.ash.engine.Request$Hash :: public com.ash.engine.Request$Hash(com.ash.engine.Snapshot,java.lang.String)
+com.ash.engine.Request$Hash :: public com.ash.engine.Snapshot com.ash.engine.Request$Hash.snapshot()
+com.ash.engine.Request$Hash :: public final boolean com.ash.engine.Request$Hash.equals(java.lang.Object)
+com.ash.engine.Request$Hash :: public final int com.ash.engine.Request$Hash.hashCode()
+com.ash.engine.Request$Hash :: public final java.lang.String com.ash.engine.Request$Hash.toString()
+com.ash.engine.Request$Hash :: public java.lang.String com.ash.engine.Request$Hash.sha384()
 com.ash.engine.RequestClass :: public static com.ash.engine.RequestClass com.ash.engine.RequestClass.valueOf(java.lang.String)
 com.ash.engine.RequestClass :: public static com.ash.engine.RequestClass[] com.ash.engine.RequestClass.values()
 com.ash.engine.RequestClass :: public static final com.ash.engine.RequestClass com.ash.engine.RequestClass.BATCH
