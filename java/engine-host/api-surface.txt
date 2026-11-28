@@ -410,8 +410,8 @@ com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.as
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control,java.time.Duration) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control,java.time.Duration,boolean) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>)
-com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.answers(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.isStale(com.ash.engine.host.Sessions$Key)
+com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.servesStale(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized com.ash.engine.Inputs com.ash.engine.host.Sessions.inputsOf(com.ash.engine.Session)
 com.ash.engine.host.Sessions :: public synchronized com.ash.engine.Inputs com.ash.engine.host.Sessions.inputsOf(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized com.ash.engine.host.Sessions$Key com.ash.engine.host.Sessions.keyOf(com.ash.engine.Session)
@@ -419,6 +419,7 @@ com.ash.engine.host.Sessions :: public synchronized java.util.List<com.ash.engin
 com.ash.engine.host.Sessions :: public synchronized java.util.List<com.ash.engine.host.Sessions$State> com.ash.engine.host.Sessions.states()
 com.ash.engine.host.Sessions :: public synchronized long com.ash.engine.host.Sessions.memoryBytes()
 com.ash.engine.host.Sessions :: public synchronized void com.ash.engine.host.Sessions.stale(com.ash.engine.Snapshot)
+com.ash.engine.host.Sessions :: public synchronized void com.ash.engine.host.Sessions.stale(com.ash.engine.Snapshot,boolean)
 com.ash.engine.host.Sessions :: public void com.ash.engine.host.Sessions.close()
 com.ash.engine.host.Sessions :: public void com.ash.engine.host.Sessions.onClose(java.util.function.Consumer<com.ash.engine.Session>)
 com.ash.engine.host.Sessions :: public void com.ash.engine.host.Sessions.prepared(com.ash.engine.Snapshot)

@@ -66,6 +66,9 @@ public final class Sessions implements AutoCloseable {
     /** One session as Admin's engine card lists it: its key, {@code opening}, {@code ready} or {@code stale}, the stage, since when. */
     public record State(Key key, String state, String stage, Instant since) {}
 
+    /** The longest a successor is held for a preparation that never ends it. */
+    static final Duration HOLD_LIMIT = Duration.ofMinutes(10);
+
     private final EngineInstance instance;
     private final int hot;
     private final Function<Key, Inputs> inputs;
@@ -84,8 +87,12 @@ public final class Sessions implements AutoCloseable {
         int inUse;
         boolean stale;
         Entry successor;
-        /** A preparation runs on this successor: it is swapped in only when the preparation ends (its answers cached). */
+        /** A preparation runs (or is due) on this successor: it is swapped in only when the preparation ends (its answers cached). */
         boolean held;
+        /** Stale, and a preparation of its snapshot is due: the successor, whoever opens it, is held for it. */
+        boolean holdNext;
+        /** When the hold began: a hold no preparation ends lapses after {@link #HOLD_LIMIT}. */
+        Instant heldAt;
 
         Entry(Key key) {
             this.key = key;
@@ -134,10 +141,14 @@ public final class Sessions implements AutoCloseable {
             if (e != null && e.stale) {
                 if (e.successor == null) {
                     e.successor = new Entry(key);
-                    e.successor.held = preparing;
+                    e.successor.held = preparing || e.holdNext;
+                    e.successor.heldAt = Instant.now();
                     start(e.successor, e);
                 } else if (preparing) {
                     e.successor.held = true;
+                }
+                if (e.successor.held && Instant.now().isAfter(e.successor.heldAt.plus(HOLD_LIMIT))) {
+                    e.successor.held = false;                           // no preparation came: the next version is everyone's
                 }
                 if (preparing) {
                     e = e.successor;                                    // the preparation builds the new version
@@ -259,6 +270,9 @@ public final class Sessions implements AutoCloseable {
     public void prepared(Snapshot snapshot) {
         synchronized (this) {
             for (Entry e : List.copyOf(open.values())) {
+                if (e.key.snapshot().equals(snapshot)) {
+                    e.holdNext = false;
+                }
                 if (e.key.snapshot().equals(snapshot) && e.successor != null && e.successor.held) {
                     e.successor.held = false;
                     if (e.successor.ready()) {
@@ -270,15 +284,26 @@ public final class Sessions implements AutoCloseable {
         sweep();
     }
 
-    /** True when a session of {@code key} is ready to answer (fresh, or stale and answering until its successor is ready). */
-    public synchronized boolean answers(Key key) {
+    /** True when the session of {@code key} is stale and answers (noted) while its successor opens or is prepared. */
+    public synchronized boolean servesStale(Key key) {
         Entry e = open.get(key);
-        return e != null && e.ready();
+        return e != null && e.stale && e.ready();
     }
 
     /** Marks every session of {@code snapshot} stale: each answers until its successor (opened at the next ask) is ready. */
     public synchronized void stale(Snapshot snapshot) {
-        open.values().stream().filter(x -> x.key.snapshot().equals(snapshot)).forEach(x -> x.stale = true);
+        stale(snapshot, false);
+    }
+
+    /**
+     * As {@link #stale(Snapshot)}; {@code preparationDue}: the host will prepare the snapshot (a prepare trigger), so its successor is held
+     * for the preparation whoever opens it, and the stale session answers until the preparation ends ({@link #prepared}).
+     */
+    public synchronized void stale(Snapshot snapshot, boolean preparationDue) {
+        open.values().stream().filter(x -> x.key.snapshot().equals(snapshot)).forEach(x -> {
+            x.stale = true;
+            x.holdNext |= preparationDue;
+        });
     }
 
     /** Called after each session is closed (the host ends what it leased to it: its kept images). */
