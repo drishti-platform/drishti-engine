@@ -84,6 +84,8 @@ public final class Sessions implements AutoCloseable {
         int inUse;
         boolean stale;
         Entry successor;
+        /** A preparation runs on this successor: it is swapped in only when the preparation ends (its answers cached). */
+        boolean held;
 
         Entry(Key key) {
             this.key = key;
@@ -112,6 +114,15 @@ public final class Sessions implements AutoCloseable {
      * ready. The caller closes the lease when its call ends.
      */
     public Lease lease(Key key, Control control, Duration openWait) throws EngineException {
+        return lease(key, control, openWait, false);
+    }
+
+    /**
+     * As {@link #lease(Key, Control, Duration)}; {@code preparing}: the caller prepares the snapshot (9.3 rule 4), so a stale session's
+     * successor is its session (it waits for its open) and is held back from the other callers, who keep the stale session's answers
+     * (noted), until {@link #prepared} says the preparation ended: nobody builds what the preparation builds.
+     */
+    public Lease lease(Key key, Control control, Duration openWait, boolean preparing) throws EngineException {
         instance.admit();                                                  // suspended: ENG-5023, even for a session already open
         Entry e;
         boolean staleServing = false;
@@ -123,9 +134,14 @@ public final class Sessions implements AutoCloseable {
             if (e != null && e.stale) {
                 if (e.successor == null) {
                     e.successor = new Entry(key);
+                    e.successor.held = preparing;
                     start(e.successor, e);
+                } else if (preparing) {
+                    e.successor.held = true;
                 }
-                if (e.successor.ready()) {
+                if (preparing) {
+                    e = e.successor;                                    // the preparation builds the new version
+                } else if (e.successor.ready() && !e.successor.held) {
                     swap(e, e.successor);
                     e = e.successor;
                 } else if (e.ready()) {
@@ -207,7 +223,7 @@ public final class Sessions implements AutoCloseable {
                 e.opened.complete(s);
                 if (before != null) {
                     synchronized (this) {
-                        if (open.get(e.key) == before && before.successor == e) {
+                        if (open.get(e.key) == before && before.successor == e && !e.held) {
                             swap(before, e);
                         }
                     }
@@ -237,6 +253,27 @@ public final class Sessions implements AutoCloseable {
         }
         sweep();
         evict();
+    }
+
+    /** The preparation of {@code snapshot} ended: each held successor of it is swapped in (its answers are cached). */
+    public void prepared(Snapshot snapshot) {
+        synchronized (this) {
+            for (Entry e : List.copyOf(open.values())) {
+                if (e.key.snapshot().equals(snapshot) && e.successor != null && e.successor.held) {
+                    e.successor.held = false;
+                    if (e.successor.ready()) {
+                        swap(e, e.successor);
+                    }
+                }
+            }
+        }
+        sweep();
+    }
+
+    /** True when a session of {@code key} is ready to answer (fresh, or stale and answering until its successor is ready). */
+    public synchronized boolean answers(Key key) {
+        Entry e = open.get(key);
+        return e != null && e.ready();
     }
 
     /** Marks every session of {@code snapshot} stale: each answers until its successor (opened at the next ask) is ready. */

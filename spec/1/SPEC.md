@@ -485,6 +485,11 @@ public interface Batch {
    scan is offered or not, under each column's `exact` class (8.1 rule 6), and MUST NOT depend on a host offering it. [K] The
    list of functions is closed; anything else an engine computes from `scan`.
 7. A host MUST stop a scan or a grouped scan at its source when the request's `Control` is cancelled.
+8. **An input's stamp names the version read.** A host composes an input's stamp from its sources' data versions (no row is read
+   for a stamp; one form whether or not the input was read: per kind its version, `?` when the source names none, `absent` when no
+   kind is bound) and fixes it for the session. Every read is of one version (the versions taken before and after it are equal, else
+   it is read again) and MUST be of the version the session's stamp names: a read that finds a newer one makes the session stale
+   and is refused as `ENG-5025` ("preparing"), never delivered under the old stamp.
 
 ### 5.3 `Control`
 
@@ -754,7 +759,9 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
 4. A `STALE` session MAY answer new requests until its successor (opened by the host from the new inputs) is `READY`; each such
    answer carries a note naming the snapshot and saying a newer version is being prepared, and is stamped with the stale
    session's own input stamps. When the successor is `READY` the host swaps and closes the stale session after its last call.
-   A host never serves a snapshot the lake has moved past without that note.
+   A host never serves a snapshot the lake has moved past without that note. When a preparation (9.3 rule 4) runs for the
+   snapshot, the successor is the preparation's: it is held back from other callers, who keep the stale session's noted answers,
+   until the preparation has filled the cache, so no caller builds what the preparation builds.
 5. A request for a session that is `OPENING` waits at most `limits.open-wait-seconds` (9.1; default 2) when it is
    interactive, then is answered `ENG-5025` (UNAVAILABLE, "preparing"): the snapshot, since when, the stage the engine last
    named through `Control.progress` while opening, and a retry time (HTTP 503 with `Retry-After`). The open goes on; the
@@ -1047,9 +1054,11 @@ Normative for Drishti; another host MAY use the same schema.
    on an engine. An answer is kept under its request's stamp, so a prepare ask helps a user's ask from the cache only when it is
    that request: the caller's outputs, and parameters from the same settings as the caller's (words, 3.2, where the setting's
    vocabulary differs from the value's); a trigger runs several such asks as a list (`ask: [a, b]`), in order.
-5. The data-version trigger is the one way a host learns that inputs changed: a module that commits data the engine reads (a
-   publish, a load) tells the host which kind changed and the host runs this trigger's look at once instead of waiting for its
-   next poll; it does not mark sessions itself.
+5. The data-version look is the one way a host learns that inputs changed, and a host runs it for every running engine, whether
+   or not its file declares a `data-version` trigger (the trigger only adds the asks it runs): an open session whose inputs'
+   versions moved is stale, so a new data version is always a new key. A module that commits data the engine reads (a publish, a
+   load) tells the host which kind changed and the host looks at once instead of waiting for its next poll; it does not mark
+   sessions itself.
 2. A `changes` trigger whose source is not configured or not reachable is **not an error**: the engine serves its snapshot
    and the host shows "waiting: not configured". No engine start fails for an absent stream, schedule peer or supplier.
 3. A file MUST NOT contain code. `where` is the only expression; it is Rachana-EL, evaluated by the host, and MUST read

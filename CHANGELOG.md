@@ -25,6 +25,10 @@ R2 speed (2026-11-28, Drishti lane S2b):
 - An output may declare `needs-any`, optional inputs that supply the same thing two ways (`[ pnl-vector, scenario-pv ]`): the kit's
   `absence` law counts the output as needing an input when it is the last of its alternatives the case gives, and accepts a missing line
   that names any of them (6.2.2, 6.3 rule 1, 12.4). `Descriptor.Output.needsAny`. `descriptor.schema.json` carries both keys.
+- An input's stamp names the version read (5.2 rule 8): one form read or not; every read of one version; a read that finds a newer
+  version than the session's stamp makes it stale and is refused as `ENG-5025`. The data-version look runs for every running engine,
+  trigger or not (9.3 rule 5). A preparation of a stale snapshot runs on its successor, held back from other callers (who keep the
+  stale answers, noted) until it ends (7.2 rule 4; `Sessions.lease(.., preparing)`, `Sessions.prepared`).
 
 The repository, milestone E0/E1 of combined i8 (ENGINE_INTEGRATION_DESIGN section 14), built on the accepted decisions EN-1 to EN-55
 and the specification's draft 3 (`spec/1/SPEC.md`).

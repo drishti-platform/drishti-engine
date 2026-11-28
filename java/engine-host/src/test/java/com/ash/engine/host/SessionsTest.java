@@ -120,6 +120,35 @@ class SessionsTest {
         }
     }
 
+    @Test
+    void aPreparationBuildsTheNewVersionWhileTheOthersKeepTheStaleAnswersUntilItEnds() throws Exception {
+        Counting c = new Counting();
+        EngineInstance inst = new EngineInstance("count", c, getClass().getClassLoader());
+        inst.boot(null);
+        try (Sessions s = new Sessions(inst, 1, k -> null)) {
+            Sessions.Key k = key("2026-01-20");
+            Session first;
+            try (Sessions.Lease l = s.lease(k, HostControl.open())) {
+                first = l.session();
+            }
+            s.stale(k.snapshot());
+            try (Sessions.Lease prep = s.lease(k, HostControl.open(), null, true)) {
+                assertThat(prep.session()).as("the preparation's session is the new version").isNotSameAs(first);
+                assertThat(prep.note()).isNull();
+                try (Sessions.Lease other = s.lease(k, HostControl.open(), java.time.Duration.ofSeconds(2))) {
+                    assertThat(other.session()).as("held back: the others keep the stale session").isSameAs(first);
+                    assertThat(other.note()).contains("being prepared");
+                }
+                s.prepared(k.snapshot());
+                try (Sessions.Lease after = s.lease(k, HostControl.open(), java.time.Duration.ofSeconds(2))) {
+                    assertThat(after.session()).isSameAs(prep.session());
+                    assertThat(after.note()).isNull();
+                }
+            }
+            await(() -> c.closed.get() == 1);                           // the stale one closed after its last call
+        }
+    }
+
     private static void awaitOpened(Counting c, int n) throws InterruptedException {
         await(() -> c.opened.get() >= n);
     }
