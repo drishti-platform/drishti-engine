@@ -41,9 +41,17 @@ public final class GroupTotalsEngine implements Engine {
     private volatile EngineMeter meter = EngineMeter.unstarted();
     private volatile LifecycleState lifecycle = LifecycleState.NEW;
 
+    /** The jar's descriptor, read at the first call (ENGINE_SPEC 4.1: constant, at constant cost); every later call returns it. */
+    private volatile Descriptor descriptor;
+
     @Override
     public Descriptor descriptor() {
-        return Descriptors.of(GroupTotalsEngine.class, ID);
+        Descriptor d = descriptor;
+        if (d == null) {
+            d = Descriptors.of(GroupTotalsEngine.class, ID);
+            descriptor = d;
+        }
+        return d;
     }
 
     @Override

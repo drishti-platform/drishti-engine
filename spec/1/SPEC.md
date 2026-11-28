@@ -259,7 +259,7 @@ of 4.3 are the only others an engine ever implements.
 
 ```java
 public interface Engine {
-    /** The descriptor, read from the jar's own file. MUST equal that file. */
+    /** The descriptor, read from the jar's own file. MUST equal that file. MUST return the same value on every call, at constant cost (4.1). */
     Descriptor descriptor();
 
     /** First call, once. Reads and validates the descriptor and options in the context; acquires no heavy resource. Refuse with EngineException (the reason is shown). */
@@ -299,6 +299,10 @@ An engine's class MUST be registered for `java.util.ServiceLoader` in its JAR (1
 constructor without parameters, which MUST do no work. A host finds the class only through `ServiceLoader`
 (`Provider.type()`), creates one object with that constructor per engine instance (per tenant, per test) and MAY create several
 in one JVM. [K]
+
+`descriptor()` is a constant: a host MAY call it on every request and every table, so an engine reads its file once (at the
+first call, kept by the engine object, never in static state) and returns the same `Descriptor` thereafter. Parsing the file
+per call is a defect (R2 speed design: 6 % of a warm ask spent re-reading a 700-line descriptor). [K: `repeat`]
 
 ### 4.2 `Session` (required)
 
