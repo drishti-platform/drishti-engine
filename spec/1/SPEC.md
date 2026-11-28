@@ -141,6 +141,9 @@ An engine MUST NOT put `NaN` or an infinity in a non-null `number` cell of an ou
 | `document` | one structured value (mappings, lists, scalars), such as a pivot view or a model query. Any expression inside it MUST be Rachana-EL text; it MUST NOT hold code of another language | `schema`: a JSON Schema (draft 2020-12) in the descriptor | validates it against `schema` (`ENG-3002`), puts it in canonical form (keys sorted), hashes it into the stamp |
 | `table` | rows the caller supplies, column types of 3.1 including vectors; the engine receives a `Table` | `contract`, `max-rows`; optionally `overlays: <input>` (8.8) | checks the rows against the contract and the bound (`ENG-3002`, `ENG-5004`), hashes them into the stamp, never stores them, audits the hash and the row count |
 
+A `list` parameter of more than 32 items is audited by its item count beside the request's hash (its digest), never item by item;
+a `table` by its row count likewise.
+
 An option MUST NOT be a `document` or a `table`. Each MAY declare `default`, `required`, `min`,
 `max`, `allowed`, `label`, `help`, `unit`. The host normalises a request's parameters before the engine sees them: defaults
 filled, types converted, unknown names refused (`ENG-3001`), values outside what is allowed refused (`ENG-3002`). An engine
@@ -176,7 +179,10 @@ public enum RequestClass { INTERACTIVE, EVENT, BATCH }
 
 /** id: the correlation id. outputs: the outputs asked, in order. params: normalised (3.2). actor: for the audit line only. */
 public record Request(String id, List<String> outputs, SortedMap<String, Object> params, Visibility visibility,
-        String actor, long seed, RequestClass requestClass) {}
+        String actor, long seed, RequestClass requestClass, Hash hash) {
+    /** The request's canonical hash (a stamp's request, 13 rule 6) for a snapshot, when the host computed it; null otherwise. */
+    public record Hash(Snapshot snapshot, String sha384) {}
+}
 
 public enum Status { COMPLETE, PARTIAL, NOT_FOUND, INTERIM }   // INTERIM: only through Control.interim (8.8)
 
@@ -460,6 +466,9 @@ public interface Batch {
    scan is offered or not, under each column's `exact` class (8.1 rule 6), and MUST NOT depend on a host offering it. [K] The
    list of functions is closed; anything else an engine computes from `scan`.
 7. A host MUST stop a scan or a grouped scan at its source when the request's `Control` is cancelled.
+8. **A stamp is not a read.** `InputTable.stamp()` MUST NOT read rows: it is composed from the data versions of the bound tables for
+   the snapshot. A session's input stamps are fixed when it becomes `READY`; a moved data version makes the session stale (7.2), it
+   never changes under it.
 
 ### 5.3 `Control`
 
@@ -1306,7 +1315,11 @@ engine tck bench --engine <jar> [--id <engine id>] --cases <dir> --out <file> [-
 5. **A host loads** at most one JAR per engine id and MAY pin its exact version and hash (9.1, 17.6). Two versions of one
    engine MAY run side by side only under two ids.
 6. **Stored answers** carry their stamp; a host MUST NOT serve an answer whose stamp names another engine version,
-   descriptor, options or input stamp than the current ones.
+   descriptor, options or input stamp than the current ones. A host MAY keep answers in an answer cache keyed by the stamp (one per
+   host, bounded in bytes, never per engine) and MAY keep with an answer what it derives from it (an index, rows by key), reachable only
+   through the same stamp. It computes a request's canonical hash once and MAY carry it on the request (`Request.hash`, for the
+   snapshot asked); `EngineContext.stamp` reuses a carried hash for that snapshot. The options' hash is computed once per instance.
+   A host drops a snapshot's kept answers when its sessions close or go stale, and an engine's when its instance starts or shuts down.
 7. **The kit** has a major matching this specification's. Laws added in a minor are reported but do not fail an engine
    certified before them until the next major.
 
