@@ -3,6 +3,19 @@
 
 ## 0.1.0 (unreleased)
 
+R2 speed (2026-11-28, Drishti lane S2; R2 engine speed design steps 2, 7 and 9):
+
+- `Tables.Builder` checks rows already in the schema's order in one pass and never sorts them (the order columns' arrays resolved once);
+  `descriptor()` a constant at constant cost (specification 4.1).
+- Kept images (specification 18 rule 8): `EngineContext.kept()`, `Kept`, `Image`, `ImageWriter` (`Kept.NONE`: an image of its own on the
+  heap); `engine-host` `KeptImages` (files under the host's folder, written once by plain I/O, mapped part by part through the host's
+  `Mapper`, keyed by the host, one builder per key, leased to sessions, released when superseded or over `limits.disk-gb`);
+  `VectorViews.doubles`, views that refuse after their lease (`ENG-5024`); the kit's `image` law.
+- Prepared dates (specification 7.2 rules 4 to 6, 9.1, 9.3 rules 4 and 5, 11.2): trigger `on: start`, `asks.<name>.prepare`,
+  `limits.open-wait-seconds`; `Sessions` opens on a host thread, a caller waits at most its open wait then gets `ENG-5025` with the stage
+  (`Control.progress` words, `HostControl.words`), a stale session answers with a note until its successor is ready, `Sessions.states`
+  for a host's card.
+
 The repository, milestone E0/E1 of combined i8 (ENGINE_INTEGRATION_DESIGN section 14), built on the accepted decisions EN-1 to EN-55
 and the specification's draft 3 (`spec/1/SPEC.md`).
 

@@ -32,6 +32,7 @@ import com.ash.engine.host.Budget;
 import com.ash.engine.host.EngineJar;
 import com.ash.engine.host.HostContext;
 import com.ash.engine.host.HostControl;
+import com.ash.engine.host.KeptImages;
 import com.ash.engine.host.Params;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -111,23 +112,32 @@ public final class KitHost {
      */
     public record Variation(int threads, int batchRows, RowInputs.Order order, long shuffleSeed, boolean perViewer, boolean pushdown,
             boolean keepInterim, Long seed, Map<String, List<Map<String, Object>>> rows, Object visibility, long budget,
-            Map<String, Object> options, Map<String, Object> params) {
+            Map<String, Object> options, Map<String, Object> params, boolean images) {
+
+        /** A variation without the host's kept images (each build an image of its own). */
+        public Variation(int threads, int batchRows, RowInputs.Order order, long shuffleSeed, boolean perViewer, boolean pushdown,
+                boolean keepInterim, Long seed, Map<String, List<Map<String, Object>>> rows, Object visibility, long budget,
+                Map<String, Object> options, Map<String, Object> params) {
+            this(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, options, params, false);
+        }
 
         public static final Variation PLAIN = new Variation(2, 0, RowInputs.Order.NATURAL, 0, false, true, true, null, Map.of(), null,
-                1L << 30, Map.of(), null);
+                1L << 30, Map.of(), null, false);
 
-        public Variation threads(int n) { return new Variation(n, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, options, params); }
-        public Variation batch(int n) { return new Variation(threads, n, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, options, params); }
-        public Variation order(RowInputs.Order o, long s) { return new Variation(threads, batchRows, o, s, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, options, params); }
-        public Variation perViewer(boolean b) { return new Variation(threads, batchRows, order, shuffleSeed, b, pushdown, keepInterim, seed, rows, visibility, budget, options, params); }
-        public Variation pushdown(boolean b) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, b, keepInterim, seed, rows, visibility, budget, options, params); }
-        public Variation keepInterim(boolean b) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, b, seed, rows, visibility, budget, options, params); }
-        public Variation seed(long s) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, s, rows, visibility, budget, options, params); }
-        public Variation rows(Map<String, List<Map<String, Object>>> r) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, r, visibility, budget, options, params); }
-        public Variation visibility(Object v) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, v, budget, options, params); }
-        public Variation budget(long b) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, b, options, params); }
-        public Variation options(Map<String, Object> o) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, o, params); }
-        public Variation params(Map<String, Object> p) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, options, p); }
+        public Variation threads(int n) { return new Variation(n, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, options, params, images); }
+        public Variation batch(int n) { return new Variation(threads, n, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, options, params, images); }
+        public Variation order(RowInputs.Order o, long s) { return new Variation(threads, batchRows, o, s, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, options, params, images); }
+        public Variation perViewer(boolean b) { return new Variation(threads, batchRows, order, shuffleSeed, b, pushdown, keepInterim, seed, rows, visibility, budget, options, params, images); }
+        public Variation pushdown(boolean b) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, b, keepInterim, seed, rows, visibility, budget, options, params, images); }
+        public Variation keepInterim(boolean b) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, b, seed, rows, visibility, budget, options, params, images); }
+        public Variation seed(long s) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, s, rows, visibility, budget, options, params, images); }
+        public Variation rows(Map<String, List<Map<String, Object>>> r) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, r, visibility, budget, options, params, images); }
+        public Variation visibility(Object v) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, v, budget, options, params, images); }
+        public Variation budget(long b) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, b, options, params, images); }
+        public Variation options(Map<String, Object> o) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, o, params, images); }
+        public Variation params(Map<String, Object> p) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, options, p, images); }
+        /** The host keeps the engine's images in files ({@link KeptImages}, the case's own folder: a second run finds the first's). */
+        public Variation images(boolean b) { return new Variation(threads, batchRows, order, shuffleSeed, perViewer, pushdown, keepInterim, seed, rows, visibility, budget, options, params, b); }
     }
 
     private final Subject subject;
@@ -212,6 +222,13 @@ public final class KitHost {
                 s -> bySnapshot.containsKey(s.text()) ? bySnapshot.get(s.text()).stamps() : new TreeMap<>());
         Engine engine = within(subject::create);
         Opened o = new Opened(this, c, v, engine, ctx, ex, work, rows, snapshot, bySnapshot);
+        if (v.images()) {                                               // the case's own folder: a second run finds the first's images
+            String signature = v.perViewer() ? Cases.signature(v.visibility() != null ? v.visibility() : c.request().visibility()) : "all";
+            o.kept = new KeptImages(workRoot.resolve("kept").resolve(KeptImages.safe(c.name())), d.id(), d.version(), ctx.descriptorHash(),
+                    com.ash.engine.host.Stamping.options(options), s -> s == o.session
+                            ? new KeptImages.Keyed(snapshot.text(), inputs.stamps(), signature) : null, KeptImages.Mapper.JDK, 0);
+            ctx.kept(o.kept);
+        }
         try {
             within(() -> {
                 engine.init(ctx);
@@ -281,6 +298,7 @@ public final class KitHost {
         private final Snapshot snapshot;
         private final Map<String, RowInputs> bySnapshot;
         Session session;
+        KeptImages kept;
         private boolean closed;
 
         Opened(KitHost host, Cases.Case c, Variation v, Engine engine, HostContext ctx, ExecutorService ex, Path work,
@@ -397,6 +415,10 @@ public final class KitHost {
             } catch (Exception e) {
                 // a close that throws is the lifecycle group's finding; the run ends here either way
             } finally {
+                if (kept != null) {
+                    kept.release(session);
+                    kept.close();
+                }
                 ex.shutdownNow();
                 deleteTree(work);
             }

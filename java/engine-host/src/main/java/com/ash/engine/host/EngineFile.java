@@ -66,8 +66,17 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
     public record Trigger(String on, String cron, String zone, String every, String input, List<String> inputs, String from, String engine,
             String output, String ask, String quiet, String maxWait) {}
 
-    /** A named request a trigger runs: outputs, parameters, snapshot, the identity it runs as. */
-    public record NamedAsk(List<String> outputs, Map<String, Object> params, Map<String, Object> snapshot, String as) {}
+    /**
+     * A named request a trigger runs: outputs, parameters, snapshot, the identity it runs as; {@code prepare}: it opens the session, builds
+     * or maps its kept images and fills the answer cache, published nowhere (specification 9.1).
+     */
+    public record NamedAsk(List<String> outputs, Map<String, Object> params, Map<String, Object> snapshot, String as, boolean prepare) {
+
+        /** A named ask that publishes (not a preparation). */
+        public NamedAsk(List<String> outputs, Map<String, Object> params, Map<String, Object> snapshot, String as) {
+            this(outputs, params, snapshot, as, false);
+        }
+    }
 
     /** What the host does with one output: switched, served, live, stored, who may ask. */
     public record OutputUse(boolean enabled, List<String> serve, boolean live, Store store, Map<String, Object> access) {}
@@ -82,9 +91,18 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
     public record Access(List<String> opens, String visibility, String isolation) {}
 
     /** Limits the host enforces; 0 means the host's default. */
-    public record Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent) {}
+    public record Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent,
+            int openWaitSeconds) {
 
-    private static final Set<String> TRIGGERS = Set.of("request", "schedule", "data-version", "changes", "after");
+        /** The most an interactive request waits for a session that is opening before ENG-5025 "preparing" (7.2 rule 5). */
+        public static final int OPEN_WAIT_SECONDS = 2;
+
+        public Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent) {
+            this(memoryMb, threads, requestSeconds, diskGb, refusalTtlSeconds, concurrent, OPEN_WAIT_SECONDS);
+        }
+    }
+
+    private static final Set<String> TRIGGERS = Set.of("request", "schedule", "data-version", "changes", "after", "start");
 
     /** Reads the file's text: either the whole file ({@code drishti: engines: <id>: …}) or the value alone. */
     @SuppressWarnings("unchecked")
@@ -167,13 +185,13 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
                 keys(id, w, t, Set.of("on", "cron", "zone", "every", "input", "inputs", "from", "engine", "output", "ask", "quiet", "max-wait"), "on");
                 String on = text(id, w + ".on", t.get("on"));
                 if (!TRIGGERS.contains(on)) {
-                    throw bad(id, w + ".on", "one of request, schedule, data-version, changes, after");
+                    throw bad(id, w + ".on", "one of request, schedule, data-version, changes, after, start");
                 }
                 if ("schedule".equals(on) && t.get("cron") == null && t.get("every") == null) {
                     throw bad(id, w, "a schedule needs cron (with zone) or every");
                 }
-                if ("schedule".equals(on) && t.get("ask") == null) {
-                    throw bad(id, w, "a schedule runs a named ask");
+                if (("schedule".equals(on) || "start".equals(on)) && t.get("ask") == null) {
+                    throw bad(id, w, "a " + on + " trigger runs a named ask");
                 }
                 if ("changes".equals(on) && t.get("input") == null) {
                     throw bad(id, w, "changes needs the input they apply to");
@@ -192,10 +210,15 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
             for (Map.Entry<String, Object> e : map(id, "asks", m.get("asks")).entrySet()) {
                 String w = "asks." + e.getKey();
                 Map<String, Object> a = map(id, w, e.getValue());
-                keys(id, w, a, Set.of("outputs", "params", "snapshot", "as"), "outputs");
+                keys(id, w, a, Set.of("outputs", "params", "snapshot", "as", "prepare"), "outputs");
+                Object prep = a.get("prepare");
+                if (prep != null && !(prep instanceof Boolean)) {
+                    throw bad(id, w + ".prepare", "true or false");
+                }
                 asks.put(e.getKey(), new NamedAsk(texts(id, w + ".outputs", a.get("outputs")),
                         a.get("params") == null ? Map.of() : map(id, w + ".params", a.get("params")),
-                        a.get("snapshot") == null ? Map.of() : map(id, w + ".snapshot", a.get("snapshot")), text(id, w + ".as", a.get("as"))));
+                        a.get("snapshot") == null ? Map.of() : map(id, w + ".snapshot", a.get("snapshot")), text(id, w + ".as", a.get("as")),
+                        Boolean.TRUE.equals(prep)));
             }
         }
         Map<String, OutputUse> outputs = new LinkedHashMap<>();
@@ -242,7 +265,8 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
         Limits limits = new Limits(0, 0, 30, 0, 0, Map.of());
         if (m.get("limits") != null) {
             Map<String, Object> l = map(id, "limits", m.get("limits"));
-            keys(id, "limits", l, Set.of("memory-mb", "threads", "request-seconds", "concurrent", "disk-gb", "refusal-ttl-seconds"));
+            keys(id, "limits", l, Set.of("memory-mb", "threads", "request-seconds", "concurrent", "disk-gb", "refusal-ttl-seconds",
+                    "open-wait-seconds"));
             Map<String, Integer> conc = new TreeMap<>();
             if (l.get("concurrent") != null) {
                 for (Map.Entry<String, Object> e : map(id, "limits.concurrent", l.get("concurrent")).entrySet()) {
@@ -254,7 +278,8 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
             }
             limits = new Limits(whole(id, "limits.memory-mb", l.getOrDefault("memory-mb", 0L), 0), (int) whole(id, "limits.threads", l.getOrDefault("threads", 0L), 0),
                     (int) whole(id, "limits.request-seconds", l.getOrDefault("request-seconds", 30L), 1), (int) whole(id, "limits.disk-gb", l.getOrDefault("disk-gb", 0L), 0),
-                    (int) whole(id, "limits.refusal-ttl-seconds", l.getOrDefault("refusal-ttl-seconds", 0L), 0), Collections.unmodifiableMap(conc));
+                    (int) whole(id, "limits.refusal-ttl-seconds", l.getOrDefault("refusal-ttl-seconds", 0L), 0), Collections.unmodifiableMap(conc),
+                    (int) whole(id, "limits.open-wait-seconds", l.getOrDefault("open-wait-seconds", (long) Limits.OPEN_WAIT_SECONDS), 0));
         }
         return new EngineFile(id, enabled(id, m.get("enabled")), m.get("changed") == null ? Map.of() : map(id, "changed", m.get("changed")), pin, snap,
                 Collections.unmodifiableMap(inputs), m.get("options") == null ? Map.of() : map(id, "options", m.get("options")), List.copyOf(triggers),

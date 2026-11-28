@@ -37,6 +37,7 @@ public final class HostControl implements Control {
     private final boolean keepInterim;
     private final List<Answer> interims = new CopyOnWriteArrayList<>();
     private volatile double progress;
+    private volatile String words;
 
     /** A control with {@code deadline} on {@code clock} (the wall clock of the host, never the engine's); {@code keepInterim}: false ignores them. */
     public HostControl(Instant deadline, Clock clock, boolean keepInterim) {
@@ -78,6 +79,7 @@ public final class HostControl implements Control {
     @Override
     public void progress(double fraction, String words) {
         progress = fraction;
+        this.words = words;
     }
 
     @Override
@@ -102,5 +104,10 @@ public final class HostControl implements Control {
 
     public double progress() {
         return progress;
+    }
+
+    /** The stage the engine last named ({@link #progress}), or null (the Admin card and ENG-5025 show it). */
+    public String words() {
+        return words;
     }
 }

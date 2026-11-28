@@ -12,9 +12,12 @@ class public abstract interface com.ash.engine.EngineContext
 class public abstract interface com.ash.engine.Explaining
 class public abstract interface com.ash.engine.Filter
 class public abstract interface com.ash.engine.FloatVectors
+class public abstract interface com.ash.engine.Image
+class public abstract interface com.ash.engine.ImageWriter
 class public abstract interface com.ash.engine.Incremental
 class public abstract interface com.ash.engine.InputTable
 class public abstract interface com.ash.engine.Inputs
+class public abstract interface com.ash.engine.Kept
 class public abstract interface com.ash.engine.Lease
 class public abstract interface com.ash.engine.Log
 class public abstract interface com.ash.engine.MemoryBudget
@@ -26,6 +29,9 @@ class public abstract interface com.ash.engine.Table
 class public abstract interface com.ash.engine.VectorSink
 class public abstract static @interface com.ash.engine.EngineFunction$Merge implements java.lang.annotation.Annotation
 class public abstract static interface com.ash.engine.EngineMeter$Call
+class public abstract static interface com.ash.engine.ImageWriter$DoubleRows
+class public abstract static interface com.ash.engine.ImageWriter$FloatRows
+class public abstract static interface com.ash.engine.Kept$ImageBuilder
 class public abstract static interface com.ash.engine.MemoryBudget$Reservation implements java.lang.AutoCloseable
 class public abstract static interface com.ash.engine.RowSet$RunConsumer
 class public abstract static interface com.ash.engine.Tables$Builder
@@ -334,6 +340,7 @@ com.ash.engine.EngineContext :: public abstract java.time.Clock com.ash.engine.E
 com.ash.engine.EngineContext :: public abstract java.util.Optional<com.ash.engine.Supplier> com.ash.engine.EngineContext.peer(com.ash.engine.Snapshot)
 com.ash.engine.EngineContext :: public abstract java.util.Optional<com.ash.engine.Supplier> com.ash.engine.EngineContext.supplier(java.lang.String)
 com.ash.engine.EngineContext :: public abstract java.util.concurrent.ExecutorService com.ash.engine.EngineContext.executor()
+com.ash.engine.EngineContext :: public default com.ash.engine.Kept com.ash.engine.EngineContext.kept()
 com.ash.engine.EngineException :: public boolean com.ash.engine.EngineException.retry()
 com.ash.engine.EngineException :: public com.ash.engine.EngineException$Kind com.ash.engine.EngineException.kind()
 com.ash.engine.EngineException :: public com.ash.engine.EngineException(java.lang.String,com.ash.engine.EngineException$Kind,java.lang.String)
@@ -504,6 +511,18 @@ com.ash.engine.Health$State :: public static final com.ash.engine.Health$State c
 com.ash.engine.Health$State :: public static final com.ash.engine.Health$State com.ash.engine.Health$State.DOWN
 com.ash.engine.Health$State :: public static final com.ash.engine.Health$State com.ash.engine.Health$State.SUSPENDED
 com.ash.engine.Health$State :: public static final com.ash.engine.Health$State com.ash.engine.Health$State.UP
+com.ash.engine.Image :: public abstract com.ash.engine.DoubleVectors com.ash.engine.Image.doubles(java.lang.String)
+com.ash.engine.Image :: public abstract com.ash.engine.FloatVectors com.ash.engine.Image.floats(java.lang.String)
+com.ash.engine.Image :: public abstract com.ash.engine.Lease com.ash.engine.Image.lease()
+com.ash.engine.Image :: public abstract java.lang.String com.ash.engine.Image.name()
+com.ash.engine.Image :: public abstract java.nio.ByteBuffer com.ash.engine.Image.bytes(java.lang.String)
+com.ash.engine.Image :: public abstract java.util.Set<java.lang.String> com.ash.engine.Image.parts()
+com.ash.engine.Image :: public abstract long com.ash.engine.Image.bytes()
+com.ash.engine.ImageWriter :: public abstract void com.ash.engine.ImageWriter.bytes(java.lang.String,java.nio.ByteBuffer) throws com.ash.engine.EngineException
+com.ash.engine.ImageWriter :: public abstract void com.ash.engine.ImageWriter.doubles(java.lang.String,int,int,com.ash.engine.ImageWriter$DoubleRows) throws com.ash.engine.EngineException
+com.ash.engine.ImageWriter :: public abstract void com.ash.engine.ImageWriter.floats(java.lang.String,int,int,com.ash.engine.ImageWriter$FloatRows) throws com.ash.engine.EngineException
+com.ash.engine.ImageWriter$DoubleRows :: public abstract void com.ash.engine.ImageWriter$DoubleRows.row(int,double[]) throws com.ash.engine.EngineException
+com.ash.engine.ImageWriter$FloatRows :: public abstract void com.ash.engine.ImageWriter$FloatRows.row(int,float[]) throws com.ash.engine.EngineException
 com.ash.engine.Incremental :: public abstract boolean com.ash.engine.Incremental.apply(java.util.List<com.ash.engine.Changes>,com.ash.engine.Control) throws com.ash.engine.EngineException
 com.ash.engine.Incremental :: public default java.util.Optional<java.util.Set<java.lang.String>> com.ash.engine.Incremental.affected(java.lang.String,java.util.List<com.ash.engine.Changes>)
 com.ash.engine.InputTable :: public abstract boolean com.ash.engine.InputTable.offers(com.ash.engine.GroupScan)
@@ -519,6 +538,10 @@ com.ash.engine.InputTable :: public default java.lang.Object com.ash.engine.Inpu
 com.ash.engine.Inputs :: public abstract com.ash.engine.InputTable com.ash.engine.Inputs.table(java.lang.String)
 com.ash.engine.Inputs :: public abstract com.ash.engine.InputTable com.ash.engine.Inputs.table(java.lang.String,java.lang.String)
 com.ash.engine.Inputs :: public abstract java.util.Set<java.lang.String> com.ash.engine.Inputs.names()
+com.ash.engine.Kept :: public abstract com.ash.engine.Image com.ash.engine.Kept.build(com.ash.engine.Session,java.lang.String,com.ash.engine.Kept$ImageBuilder) throws com.ash.engine.EngineException
+com.ash.engine.Kept :: public abstract java.util.Optional<com.ash.engine.Image> com.ash.engine.Kept.find(com.ash.engine.Session,java.lang.String) throws com.ash.engine.EngineException
+com.ash.engine.Kept :: public static final com.ash.engine.Kept com.ash.engine.Kept.NONE
+com.ash.engine.Kept$ImageBuilder :: public abstract void com.ash.engine.Kept$ImageBuilder.write(com.ash.engine.ImageWriter) throws com.ash.engine.EngineException
 com.ash.engine.Lease :: public abstract boolean com.ash.engine.Lease.open()
 com.ash.engine.Lease :: public abstract java.lang.String com.ash.engine.Lease.version()
 com.ash.engine.Lease :: public default void com.ash.engine.Lease.check() throws com.ash.engine.EngineException
@@ -688,6 +711,7 @@ com.ash.engine.VectorScan :: public final java.lang.String com.ash.engine.Vector
 com.ash.engine.VectorScan :: public java.lang.String com.ash.engine.VectorScan.column()
 com.ash.engine.VectorScan :: public java.util.List<java.lang.String> com.ash.engine.VectorScan.texts()
 com.ash.engine.VectorSink :: public abstract void com.ash.engine.VectorSink.row(java.lang.String,double[],int,java.lang.String[])
+com.ash.engine.VectorViews :: public static com.ash.engine.DoubleVectors com.ash.engine.VectorViews.doubles(java.nio.DoubleBuffer,int,com.ash.engine.Lease)
 com.ash.engine.VectorViews :: public static com.ash.engine.DoubleVectors com.ash.engine.VectorViews.heap(java.util.List<double[]>,int)
 com.ash.engine.VectorViews :: public static com.ash.engine.FloatVectors com.ash.engine.VectorViews.floats(java.nio.FloatBuffer,int,com.ash.engine.Lease)
 com.ash.engine.Visibility :: public com.ash.engine.Visibility(java.lang.String,java.util.Map<java.lang.String, com.ash.engine.Filter>,java.util.Set<java.lang.String>)

@@ -91,13 +91,86 @@ public final class VectorViews {
 
             @Override
             public FloatBuffer row(int i) {
+                open(lease);
                 return b.slice(i * width, width);
             }
 
             @Override
             public float value(int i, int j) {
+                open(lease);
                 return b.get(i * width + j);
             }
+
+            @Override
+            public void addInto(double[] acc, RowSet rows) {
+                open(lease);                                            // the rows in ascending order, each value widened: 19.4's order
+                rows.forEachRun((from, to) -> {
+                    for (int i = from; i < to; i++) {
+                        int at = i * width;
+                        for (int j = 0; j < width; j++) {
+                            acc[j] += b.get(at + j);
+                        }
+                    }
+                });
+            }
         };
+    }
+
+    /** float64 rows in one read-only buffer, row-major, {@code width} values a row (a mapped file's slice, or a test's). */
+    public static DoubleVectors doubles(DoubleBuffer all, int width, Lease lease) {
+        DoubleBuffer b = all.asReadOnlyBuffer();
+        int n = width == 0 ? 0 : b.limit() / width;
+        return new DoubleVectors() {
+            @Override
+            public int rows() {
+                return n;
+            }
+
+            @Override
+            public int width() {
+                return width;
+            }
+
+            @Override
+            public Lease lease() {
+                return lease;
+            }
+
+            @Override
+            public DoubleBuffer row(int i) {
+                open(lease);
+                return b.slice(i * width, width);
+            }
+
+            @Override
+            public double value(int i, int j) {
+                open(lease);
+                return b.get(i * width + j);
+            }
+
+            @Override
+            public void addInto(double[] acc, RowSet rows) {
+                open(lease);
+                rows.forEachRun((from, to) -> {
+                    for (int i = from; i < to; i++) {
+                        int at = i * width;
+                        for (int j = 0; j < width; j++) {
+                            acc[j] += b.get(at + j);
+                        }
+                    }
+                });
+            }
+        };
+    }
+
+    /**
+     * A read after the lease ended refuses in the words of {@code ENG-5024} (specification 18 rule 2: never a crash); unchecked, as a view's
+     * accessors are; the host maps it to the answer's failure.
+     */
+    static void open(Lease lease) {
+        if (!lease.open()) {
+            throw new IllegalStateException("ENG-5024 the data of version " + lease.version() + " was unloaded while this answer was computed; "
+                    + "ask again");
+        }
     }
 }

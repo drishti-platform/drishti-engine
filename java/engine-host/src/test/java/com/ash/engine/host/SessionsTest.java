@@ -16,6 +16,7 @@
 package com.ash.engine.host;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ash.engine.Answer;
 import com.ash.engine.Control;
@@ -33,7 +34,7 @@ import org.junit.jupiter.api.Test;
 class SessionsTest {
 
     /** An engine whose sessions count themselves. */
-    static final class Counting implements Engine {
+    static class Counting implements Engine {
         final AtomicInteger opened = new AtomicInteger();
         final AtomicInteger closed = new AtomicInteger();
 
@@ -75,9 +76,59 @@ class SessionsTest {
             assertThat(s.keys()).contains(key("2026-01-13"));
             a.close();
             s.stale(Snapshot.of(Map.of("date", "2026-01-15")));
-            s.lease(key("2026-01-15"), HostControl.open()).close();
-            assertThat(c.opened.get()).isEqualTo(4);
+            try (Sessions.Lease stale = s.lease(key("2026-01-15"), HostControl.open())) {
+                assertThat(stale.note()).as("the stale session answers, said so, while its successor opens").contains("being prepared");
+            }
+            awaitOpened(c, 4);
+            await(() -> s.states().stream().allMatch(x -> x.state().equals("ready")));
+            try (Sessions.Lease fresh = s.lease(key("2026-01-15"), HostControl.open())) {
+                assertThat(fresh.note()).as("swapped once the successor was ready").isNull();
+            }
         }
         assertThat(c.closed.get()).isEqualTo(c.opened.get());
+    }
+
+    /** ENGINE_SPEC 7.2 rule 5: an open longer than the caller's wait answers ENG-5025 with the stage; the open goes on; then it is ready. */
+    @Test
+    void aCallerWaitsForAnOpeningSessionAtMostItsOpenWaitThenIsToldPreparing() throws Exception {
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        Counting slow = new Counting() {
+            @Override public Session session(Snapshot snapshot, Inputs inputs, Control control) {
+                control.progress(0.5, "reading 50 of 100 rows");
+                try {
+                    go.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return super.session(snapshot, inputs, control);
+            }
+        };
+        EngineInstance inst = new EngineInstance("slow", slow, getClass().getClassLoader());
+        inst.boot(null);
+        try (Sessions s = new Sessions(inst, 2, k -> null)) {
+            long t0 = System.nanoTime();
+            assertThatThrownBy(() -> s.lease(key("2026-01-13"), HostControl.open(), java.time.Duration.ofMillis(200)))
+                    .isInstanceOf(com.ash.engine.EngineException.class).hasMessageContaining("preparing").hasMessageContaining("reading 50 of 100 rows")
+                    .satisfies(e -> assertThat(((com.ash.engine.EngineException) e).code()).isEqualTo("ENG-5025"));
+            assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(2_000);
+            assertThat(s.states()).singleElement().satisfies(x -> assertThat(x.state()).isEqualTo("opening"));
+            go.countDown();
+            try (Sessions.Lease l = s.lease(key("2026-01-13"), HostControl.open(), java.time.Duration.ofSeconds(5))) {
+                assertThat(l.session()).isNotNull();
+            }
+            assertThat(slow.opened.get()).as("one open for both callers").isEqualTo(1);
+        }
+    }
+
+    private static void awaitOpened(Counting c, int n) throws InterruptedException {
+        await(() -> c.opened.get() >= n);
+    }
+
+    private static void await(java.util.function.BooleanSupplier done) throws InterruptedException {
+        long until = System.nanoTime() + 5_000_000_000L;
+        while (!done.getAsBoolean() && System.nanoTime() < until) {
+            Thread.sleep(10);
+        }
+        assertThat(done.getAsBoolean()).isTrue();
     }
 }

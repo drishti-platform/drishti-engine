@@ -57,6 +57,7 @@ public final class HostContext implements EngineContext {
     private final Function<Snapshot, SortedMap<String, String>> inputStamps;
     private final List<String> audit = new CopyOnWriteArrayList<>();
     private final List<String> log = new CopyOnWriteArrayList<>();
+    private volatile com.ash.engine.Kept kept = com.ash.engine.Kept.NONE;
 
     /**
      * @param descriptor the engine's descriptor; its canonical form is hashed into every stamp
@@ -136,6 +137,17 @@ public final class HostContext implements EngineContext {
     public Stamp stamp(Snapshot snapshot, Request request) {
         return new Stamp(descriptor.id(), descriptor.version(), descriptorHash, Stamping.options(options), inputStamps.apply(snapshot),
                 Stamping.request(snapshot, request), request.seed());
+    }
+
+    /** The host's kept images for this instance ({@link KeptImages}); set before the engine starts. */
+    public HostContext kept(com.ash.engine.Kept images) {
+        this.kept = images == null ? com.ash.engine.Kept.NONE : images;
+        return this;
+    }
+
+    @Override
+    public com.ash.engine.Kept kept() {
+        return kept;
     }
 
     /** The audit notes the engine wrote, in order. */

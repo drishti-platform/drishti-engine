@@ -47,7 +47,7 @@ public final class Laws {
 
     /** Every law, in the order a run reports them. */
     public static final List<String> ALL = List.of("repeat", "threads", "batching", "order", "filter-equivalence", "interleaving",
-            "incremental", "additivity", "binding", "absence", "seed", "explain", "overlay", "pushdown", "interim", "isolation");
+            "incremental", "additivity", "binding", "absence", "seed", "explain", "overlay", "pushdown", "interim", "isolation", "image");
 
     private final KitHost host;
     private final Descriptor d;
@@ -111,6 +111,9 @@ public final class Laws {
         }
         if (c.laws().runs("isolation") && !refusal && d.inputs().values().stream().anyMatch(i -> !i.scopeColumns().isEmpty())) {
             out.add(compare(c, "isolation", base, List.of(p.perViewer(true)), "every input read as the viewer, a session per signature"));
+        }
+        if (c.laws().runs("image")) {                                  // specification 18 rule 8: equal whether its images were built or found
+            out.add(compare(c, "image", base, List.of(p.images(true), p.images(true)), "the host's kept images built, then found by a new instance"));
         }
         if (c.laws().why() != null) {
             out.add(Result.ok("laws", c.name(), "skipped", c.laws().skip() + ": " + c.laws().why()));
