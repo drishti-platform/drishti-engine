@@ -88,6 +88,50 @@ class SessionsTest {
         assertThat(c.closed.get()).isEqualTo(c.opened.get());
     }
 
+    /** {@code hot} counts snapshots: two viewers of one date stay open together; another date closes the first whole; viewers bounded. */
+    @Test
+    void hotCountsSnapshotsSoTwoViewersOfOneDateNeverEvictEachOther() throws Exception {
+        Counting c = new Counting();
+        EngineInstance inst = new EngineInstance("count", c, getClass().getClassLoader());
+        inst.boot(null);
+        Snapshot d13 = Snapshot.of(Map.of("date", "2026-01-13"));
+        Snapshot d14 = Snapshot.of(Map.of("date", "2026-01-14"));
+        try (Sessions s = new Sessions(inst, 1, 2, k -> null, k -> { })) {
+            for (int i = 0; i < 3; i++) {                                  // two viewers alternating on one date: opened once each
+                s.lease(new Sessions.Key(d13, "admin"), HostControl.open()).close();
+                s.lease(new Sessions.Key(d13, "desk"), HostControl.open()).close();
+            }
+            assertThat(c.opened.get()).isEqualTo(2);
+            assertThat(c.closed.get()).isZero();
+            s.lease(new Sessions.Key(d13, "third"), HostControl.open()).close();   // a third viewer: the least recent (admin) leaves
+            assertThat(s.keys()).containsExactlyInAnyOrder(new Sessions.Key(d13, "desk"), new Sessions.Key(d13, "third"));
+            s.lease(new Sessions.Key(d14, "admin"), HostControl.open()).close();   // another date: the 13th leaves whole
+            assertThat(s.keys()).containsExactly(new Sessions.Key(d14, "admin"));
+        }
+    }
+
+    /** A discarded session answers no new lease, stale or not; it closes after its last call and the next ask opens a new one. */
+    @Test
+    void aDiscardedSessionIsNeverServedAgainAndClosesAfterItsLastCall() throws Exception {
+        Counting c = new Counting();
+        EngineInstance inst = new EngineInstance("count", c, getClass().getClassLoader());
+        inst.boot(null);
+        try (Sessions s = new Sessions(inst, 1, k -> null)) {
+            Session first;
+            try (Sessions.Lease l = s.lease(key("2026-01-13"), HostControl.open())) {
+                first = l.session();
+                s.stale(key("2026-01-13").snapshot());
+                assertThat(s.discard(first)).isTrue();
+                assertThat(c.closed.get()).as("not while a call holds it").isZero();
+            }
+            assertThat(c.closed.get()).isEqualTo(1);
+            try (Sessions.Lease l = s.lease(key("2026-01-13"), HostControl.open())) {
+                assertThat(l.session()).isNotSameAs(first);
+                assertThat(l.note()).as("a new session, not the stale one").isNull();
+            }
+        }
+    }
+
     @Test
     void theHostIsToldEachSessionThatClosesOnce() throws Exception {
         Counting c = new Counting();
@@ -99,7 +143,8 @@ class SessionsTest {
             s.lease(key("2026-01-14"), HostControl.open()).close();        // the 13th evicted
             assertThat(told).containsExactly(key("2026-01-13"));
             s.stale(Snapshot.of(Map.of("date", "2026-01-14")));
-            s.lease(key("2026-01-14"), HostControl.open()).close();        // the stale 14th retired, a fresh one open
+            s.lease(key("2026-01-14"), HostControl.open()).close();        // the stale 14th retired once its successor (opening on a host thread) is in
+            await(() -> told.size() >= 2);
             assertThat(told).containsExactly(key("2026-01-13"), key("2026-01-14"));
         }
         assertThat(told).hasSize(3);                                       // and the last with every session

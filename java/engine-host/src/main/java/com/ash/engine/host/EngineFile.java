@@ -38,8 +38,16 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
     /** {@code engine:}: an exact version and the JAR's SHA-384 (both required under trust {@code pinned}); how it runs. */
     public record Pin(String version, String sha384, String run) {}
 
-    /** Sessions kept open ({@code hot}), closed when idle ({@code idle-close}), pinned snapshots. */
-    public record SnapshotPolicy(int hot, String idleClose, Map<String, Object> pinned) {}
+    /**
+     * Snapshots kept open ({@code hot}: business dates, every viewer's session of them), the sessions kept per snapshot ({@code viewers}: one
+     * per visibility signature, least recently used leaving first), closed when idle ({@code idle-close}), pinned snapshots.
+     */
+    public record SnapshotPolicy(int hot, String idleClose, Map<String, Object> pinned, int viewers) {
+
+        public SnapshotPolicy(int hot, String idleClose, Map<String, Object> pinned) {
+            this(hot, idleClose, pinned, Sessions.DEFAULT_VIEWERS);
+        }
+    }
 
     /** What binding by contract leaves open: kinds or a table, a column map (contract column to table column), a row filter in Rachana-EL. */
     public record Binding(List<String> kinds, String table, Map<String, String> columns, String where, String asOf, String field) {
@@ -162,9 +170,10 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
         SnapshotPolicy snap = new SnapshotPolicy(5, null, Map.of());
         if (m.get("snapshot") != null) {
             Map<String, Object> s = map(id, "snapshot", m.get("snapshot"));
-            keys(id, "snapshot", s, Set.of("hot", "idle-close", "pinned"));
+            keys(id, "snapshot", s, Set.of("hot", "idle-close", "pinned", "viewers"));
             snap = new SnapshotPolicy(s.get("hot") == null ? 5 : (int) whole(id, "snapshot.hot", s.get("hot"), 1), text(id, "snapshot.idle-close", s.get("idle-close")),
-                    s.get("pinned") == null ? Map.of() : map(id, "snapshot.pinned", s.get("pinned")));
+                    s.get("pinned") == null ? Map.of() : map(id, "snapshot.pinned", s.get("pinned")),
+                    s.get("viewers") == null ? Sessions.DEFAULT_VIEWERS : (int) whole(id, "snapshot.viewers", s.get("viewers"), 1));
         }
         Map<String, Binding> inputs = new LinkedHashMap<>();
         if (m.get("inputs") != null) {

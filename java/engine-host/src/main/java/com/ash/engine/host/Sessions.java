@@ -34,8 +34,10 @@ import java.util.function.Function;
 
 /**
  * The sessions of one engine instance (specification 7.2): at most one per session key (the snapshot, and the visibility signature when
- * every input is read as the caller), opened once however many callers ask at the same time, kept while {@code hot} allows and closed
- * least recently used first, never while a call holds it.
+ * every input is read as the caller), opened once however many callers ask at the same time, never closed while a call holds it. {@code hot}
+ * counts snapshots (business dates), not keys: the sessions of the {@code hot} snapshots used most recently stay open, every viewer's of
+ * them (two viewers of one date never evict each other), up to {@code viewers} keys per snapshot (the least recently used viewer's leaves
+ * first); a snapshot beyond {@code hot} closes whole, least recently used first.
  *
  * <ul>
  *   <li><b>Opening</b> runs on a host thread of its own; a caller waits for it at most its open wait, then is told {@code ENG-5025}
@@ -71,6 +73,7 @@ public final class Sessions implements AutoCloseable {
 
     private final EngineInstance instance;
     private final int hot;
+    private final int viewers;
     private final Function<Key, Inputs> inputs;
     private final java.util.function.Consumer<Key> closed;
     private final Map<Key, Entry> open = new LinkedHashMap<>(16, 0.75f, true);
@@ -114,8 +117,20 @@ public final class Sessions implements AutoCloseable {
      * after going stale, or with every session), so the host releases what it holds for it (its inputs, the answers it kept).
      */
     public Sessions(EngineInstance instance, int hot, Function<Key, Inputs> inputs, java.util.function.Consumer<Key> closed) {
+        this(instance, hot, DEFAULT_VIEWERS, inputs, closed);
+    }
+
+    /** Keys of one snapshot kept open when the file names no {@code snapshot.viewers}. */
+    public static final int DEFAULT_VIEWERS = 8;
+
+    /**
+     * As {@link #Sessions(EngineInstance, int, Function, java.util.function.Consumer)}; {@code hot}: snapshots kept open; {@code viewers}:
+     * keys (one per visibility signature) kept open per snapshot.
+     */
+    public Sessions(EngineInstance instance, int hot, int viewers, Function<Key, Inputs> inputs, java.util.function.Consumer<Key> closed) {
         this.instance = instance;
         this.hot = Math.max(1, hot);
+        this.viewers = Math.max(1, viewers);
         this.inputs = inputs;
         this.closed = closed;
     }
@@ -294,6 +309,39 @@ public final class Sessions implements AutoCloseable {
         sweep();
     }
 
+    /**
+     * Takes {@code session} out of service at once (the host found it cannot answer its version any more: a read it made was refused
+     * because the input moved): it answers no new lease, stale or not, and is closed after its last call; a successor already opening or
+     * prepared takes its place (callers wait for it as "preparing"), else the next ask opens a new session. A successor discarded is
+     * dropped and closed likewise. Returns true when it was this pool's.
+     */
+    public boolean discard(Session session) {
+        Entry gone = null;
+        synchronized (this) {
+            for (Entry e : List.copyOf(open.values())) {
+                if (e.session == session) {
+                    retire(e);
+                    Entry next = e.successor;
+                    e.successor = null;
+                    if (next != null) {
+                        next.held = false;
+                        open.put(next.key, next);
+                    }
+                    gone = e;
+                    break;
+                }
+                if (e.successor != null && e.successor.session == session) {
+                    gone = e.successor;
+                    e.successor = null;
+                    retiring.add(gone);
+                    break;
+                }
+            }
+        }
+        sweep();
+        return gone != null;
+    }
+
     /** True when the session of {@code key} is stale and answers (noted) while its successor opens or is prepared. */
     public synchronized boolean servesStale(Key key) {
         Entry e = open.get(key);
@@ -430,21 +478,45 @@ public final class Sessions implements AutoCloseable {
     private void evict() {
         List<Entry> close = new ArrayList<>();
         synchronized (this) {
-            var it = open.values().iterator();
-            int over = open.size() - hot;
-            while (over > 0 && it.hasNext()) {
-                Entry e = it.next();
-                if (e.inUse == 0 && e.ready() && (e.successor == null || e.successor.ready())) {
-                    it.remove();
-                    close.add(e);
-                    if (e.successor != null) {
-                        close.add(e.successor);
+            // the snapshots in order of their most recent use (the access order of the keys, least recent first)
+            java.util.LinkedHashMap<Snapshot, List<Entry>> bySnapshot = new java.util.LinkedHashMap<>();
+            for (Entry e : open.values()) {
+                List<Entry> of = bySnapshot.remove(e.key.snapshot());
+                of = of == null ? new ArrayList<>() : of;
+                of.add(e);
+                bySnapshot.put(e.key.snapshot(), of);                     // re-inserted: its position is its most recent key's
+            }
+            int over = bySnapshot.size() - hot;
+            for (List<Entry> of : bySnapshot.values()) {
+                if (over > 0) {
+                    if (of.stream().allMatch(Sessions::closable)) {     // a snapshot leaves whole, or not at all while a call holds it
+                        of.forEach(e -> remove(e, close));
+                        over--;
                     }
-                    over--;
+                    continue;
+                }
+                int extra = of.size() - viewers;                        // within a hot snapshot: its least recently used viewers beyond the bound
+                for (int i = 0; i < of.size() && extra > 0; i++) {
+                    if (closable(of.get(i))) {
+                        remove(of.get(i), close);
+                        extra--;
+                    }
                 }
             }
         }
         close.forEach(this::quietClose);
+    }
+
+    private static boolean closable(Entry e) {
+        return e.inUse == 0 && e.ready() && (e.successor == null || e.successor.ready());
+    }
+
+    private void remove(Entry e, List<Entry> close) {
+        open.remove(e.key, e);
+        close.add(e);
+        if (e.successor != null) {
+            close.add(e.successor);
+        }
     }
 
     private void quietClose(Entry e) {

@@ -185,10 +185,12 @@ com.ash.engine.host.EngineFile$PortUse :: public final java.lang.String com.ash.
 com.ash.engine.host.EngineFile$PortUse :: public java.lang.String com.ash.engine.host.EngineFile$PortUse.engine()
 com.ash.engine.host.EngineFile$PortUse :: public java.lang.String com.ash.engine.host.EngineFile$PortUse.output()
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public com.ash.engine.host.EngineFile$SnapshotPolicy(int,java.lang.String,java.util.Map<java.lang.String, java.lang.Object>)
+com.ash.engine.host.EngineFile$SnapshotPolicy :: public com.ash.engine.host.EngineFile$SnapshotPolicy(int,java.lang.String,java.util.Map<java.lang.String, java.lang.Object>,int)
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public final boolean com.ash.engine.host.EngineFile$SnapshotPolicy.equals(java.lang.Object)
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public final int com.ash.engine.host.EngineFile$SnapshotPolicy.hashCode()
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public final java.lang.String com.ash.engine.host.EngineFile$SnapshotPolicy.toString()
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public int com.ash.engine.host.EngineFile$SnapshotPolicy.hot()
+com.ash.engine.host.EngineFile$SnapshotPolicy :: public int com.ash.engine.host.EngineFile$SnapshotPolicy.viewers()
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public java.lang.String com.ash.engine.host.EngineFile$SnapshotPolicy.idleClose()
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public java.util.Map<java.lang.String, java.lang.Object> com.ash.engine.host.EngineFile$SnapshotPolicy.pinned()
 com.ash.engine.host.EngineFile$Store :: public com.ash.engine.host.EngineFile$Store(java.lang.String,java.lang.String,java.lang.String)
@@ -424,11 +426,14 @@ com.ash.engine.host.Provided :: public java.lang.String com.ash.engine.host.Prov
 com.ash.engine.host.Provided :: public java.lang.String com.ash.engine.host.Provided.rachana()
 com.ash.engine.host.Provided :: public java.lang.String com.ash.engine.host.Provided.tools()
 com.ash.engine.host.Provided :: public static com.ash.engine.host.Provided com.ash.engine.host.Provided.of(java.lang.String,java.lang.String,java.lang.String)
+com.ash.engine.host.Sessions :: public boolean com.ash.engine.host.Sessions.discard(com.ash.engine.Session)
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control,java.time.Duration) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control,java.time.Duration,boolean) throws com.ash.engine.EngineException
+com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>,java.util.function.Consumer<com.ash.engine.host.Sessions$Key>)
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>)
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>,java.util.function.Consumer<com.ash.engine.host.Sessions$Key>)
+com.ash.engine.host.Sessions :: public static final int com.ash.engine.host.Sessions.DEFAULT_VIEWERS
 com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.isStale(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.servesStale(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized com.ash.engine.Inputs com.ash.engine.host.Sessions.inputsOf(com.ash.engine.Session)
