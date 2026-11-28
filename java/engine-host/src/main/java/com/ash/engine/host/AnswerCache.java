@@ -82,6 +82,7 @@ public final class AnswerCache {
     private volatile long maximum;
     private long bytes;
     private long evictions;
+    private long oversized;
 
     /** @param maximumBytes the most bytes kept (at least one entry is always kept) */
     public AnswerCache(long maximumBytes) {
@@ -107,6 +108,10 @@ public final class AnswerCache {
             return have;
         }
         Kept k = new Kept(a, engine, snapshot, weigh(a) + key.length() * 2L + 160);
+        if (k.bytes > maximum) {                                        // kept, it would push every other entry out: not kept
+            tooLarge(engine, k.bytes);
+            return null;
+        }
         map.put(key, k);
         bytes += k.bytes;
         trim();
@@ -122,6 +127,12 @@ public final class AnswerCache {
             k.bytes += delta;
         }
         bytes += delta;
+        if (k.bytes > maximum) {                                        // with what was derived from it, heavier than the whole cache
+            map.remove(k.answer.stamp().text());
+            bytes -= k.bytes;
+            tooLarge(k.engine, k.bytes);
+            return;
+        }
         trim();
     }
 
@@ -162,6 +173,25 @@ public final class AnswerCache {
         return evictions;
     }
 
+    /** An answer (with what was derived from it) heavier than the maximum: not kept, counted, and said in the log in words. */
+    private void tooLarge(String engine, long weight) {
+        oversized++;
+        if (oversized > 1 && oversized % 100 != 0) {
+            return;                                                     // said the first time and every hundredth
+        }
+        System.getLogger(AnswerCache.class.getName()).log(System.Logger.Level.WARNING, "engine " + engine + ": an answer of " + (weight >> 20)
+                + " MB is heavier than the host's answer cache (" + (maximum >> 20) + " MB) and is not kept: every ask of it runs again; give the "
+                + "cache more room (the host's answers setting, or its memory pool)");
+    }
+
+    /**
+     * Answers not kept since the cache was made because alone they weighed more than the maximum: each pushed every other entry out, so a steady count
+     * here means the cache cannot hold an answer that is asked for again and again (its maximum, or its pool's share, is too small).
+     */
+    public synchronized long oversized() {
+        return oversized;
+    }
+
     /** The entries of one engine: their count and bytes. */
     public synchronized long[] of(String engine) {
         long n = 0;
@@ -197,8 +227,12 @@ public final class AnswerCache {
                     case TEXT -> {
                         String[] s = t.texts(c.name());
                         b += 16L + 4L * rows;
+                        // a text held by many rows (a column's name, a desk) is one object in memory: weighed once per column
+                        java.util.Set<String> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
                         for (int i = 0; s != null && i < s.length; i++) {
-                            b += s[i] == null ? 0 : 40 + s[i].length();
+                            if (s[i] != null && seen.add(s[i])) {
+                                b += 40 + s[i].length();
+                            }
                         }
                     }
                     case INTEGER, NUMBER -> b += 16L + 8L * rows;

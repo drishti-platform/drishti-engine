@@ -59,4 +59,51 @@ class AnswerCacheTest {
         assertThat(c.removeIf(k -> k.snapshot().equals("date=2026-01-13"))).isEqualTo(1);
         assertThat(c.bytes()).isZero();
     }
+
+    /**
+     * An answer heavier than the whole cache (the 100,000-position index against a share of the pool) is not kept and never pushes the
+     * others out: three small answers asked round robin with it hit from their second round, nothing is evicted, the heavy one is counted.
+     */
+    @Test
+    void anAnswerHeavierThanTheCacheIsNotKeptAndNeverFlushesTheOthers() {
+        AnswerCache c = new AnswerCache(200_000);
+        int hits = 0;
+        for (int round = 0; round < 2; round++) {
+            assertThat(c.put(answer("index", 100_000, Status.COMPLETE), "e", "date=2026-09-30")).as("800 KB of numbers: not kept").isNull();
+            for (String r : List.of("a", "b", "c")) {
+                Answer a = answer(r, 1_000, Status.COMPLETE);
+                if (c.get(a.stamp().text()) != null) {
+                    hits++;
+                } else {
+                    c.put(a, "e", "date=2026-09-30");
+                }
+            }
+        }
+        assertThat(hits).as("the small answers' second round").isEqualTo(3);
+        assertThat(c.evictions()).isZero();
+        assertThat(c.oversized()).isEqualTo(2);
+        AnswerCache.Kept k = c.get(answer("a", 1_000, Status.COMPLETE).stamp().text());
+        c.grow(k, 300_000);                                                   // what was derived from it makes it heavier than the cache
+        assertThat(c.get(k.answer().stamp().text())).as("it leaves alone").isNull();
+        assertThat(c.size()).isEqualTo(2);
+        assertThat(c.oversized()).isEqualTo(3);
+    }
+
+    /** A text many rows hold (a column's name in a long-form table) is one object: weighed once, not once a row. */
+    @Test
+    void aTextHeldByManyRowsIsWeighedOnce() {
+        TableSchema schema = new TableSchema("t", List.of(ColumnSchema.of("COLUMN", "string", false)), List.of(), List.of());
+        String name = "SOME_COLUMN_NAME";
+        Tables.Builder shared = Tables.of(schema);
+        Tables.Builder distinct = Tables.of(schema);
+        for (int i = 0; i < 10_000; i++) {
+            shared.row(name);
+            distinct.row(new String(name.toCharArray()));
+        }
+        Stamp st = new Stamp("e", "1", "d", "o", new TreeMap<>(), "r", 0);
+        long one = AnswerCache.weigh(new Answer(Status.COMPLETE, List.of(shared.build()), List.of(), st, List.of()));
+        long many = AnswerCache.weigh(new Answer(Status.COMPLETE, List.of(distinct.build()), List.of(), st, List.of()));
+        assertThat(one).isLessThan(50_000);
+        assertThat(many).isGreaterThan(500_000);
+    }
 }
