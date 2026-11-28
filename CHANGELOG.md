@@ -3,6 +3,33 @@
 
 ## 0.1.0 (unreleased)
 
+R2 speed (2026-11-28, Drishti lane S2; R2 engine speed design steps 2, 7 and 9):
+
+- `Tables.Builder` checks rows already in the schema's order in one pass and never sorts them (the order columns' arrays resolved once);
+  `descriptor()` a constant at constant cost (specification 4.1).
+- Kept images (specification 18 rule 8): `EngineContext.kept()`, `Kept`, `Image`, `ImageWriter` (`Kept.NONE`: an image of its own on the
+  heap); `engine-host` `KeptImages` (files under the host's folder, written once by plain I/O, mapped part by part through the host's
+  `Mapper`, keyed by the host, one builder per key, leased to sessions, released when superseded or over `limits.disk-gb`);
+  `VectorViews.doubles`, views that refuse after their lease (`ENG-5024`); the kit's `image` law.
+- Prepared dates (specification 7.2 rules 4 to 6, 9.1, 9.3 rules 4 and 5, 11.2): trigger `on: start`, `asks.<name>.prepare`,
+  `limits.open-wait-seconds`; `Sessions` opens on a host thread, a caller waits at most its open wait then gets `ENG-5025` with the stage
+  (`Control.progress` words, `HostControl.words`), a stale session answers with a note until its successor is ready, `Sessions.states`
+  for a host's card.
+
+R2 speed (2026-11-28, Drishti lane S2b):
+
+- A parameter or option of type `int` or `number` may declare `words` (`words: { all: 0 }`): the host replaces a word by its value
+  before normalising, so a word and its value are one request and one stamp (specification 3.2). `Descriptor.Typed.words`.
+- A trigger's `ask` may be a list of named asks, run in order (`EngineFile.Trigger.asks`; 9.1, 9.3 rule 4): a prepare ask fills the cache
+  only for the request it is, so a host prepares each request its pages make.
+- An output may declare `needs-any`, optional inputs that supply the same thing two ways (`[ pnl-vector, scenario-pv ]`): the kit's
+  `absence` law counts the output as needing an input when it is the last of its alternatives the case gives, and accepts a missing line
+  that names any of them (6.2.2, 6.3 rule 1, 12.4). `Descriptor.Output.needsAny`. `descriptor.schema.json` carries both keys.
+- An input's stamp names the version read (5.2 rule 8): one form read or not; every read of one version; a read that finds a newer
+  version than the session's stamp makes it stale and is refused as `ENG-5025`. The data-version look runs for every running engine,
+  trigger or not (9.3 rule 5). A preparation of a stale snapshot runs on its successor, held back from other callers (who keep the
+  stale answers, noted) until it ends (7.2 rule 4; `Sessions.lease(.., preparing)`, `Sessions.prepared`).
+
 The repository, milestone E0/E1 of combined i8 (ENGINE_INTEGRATION_DESIGN section 14), built on the accepted decisions EN-1 to EN-55
 and the specification's draft 3 (`spec/1/SPEC.md`).
 

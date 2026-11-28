@@ -59,7 +59,8 @@
       "allowed": { "type": "array" }, "options": { "type": "array", "items": { "type": "string" } },
       "items": { "enum": ["text", "int", "number", "decimal", "bool", "date"] },
       "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/typed" } },
-      "forces": { "const": "exact-path" } },
+      "forces": { "const": "exact-path" },
+      "words": { "type": "object", "additionalProperties": { "type": "number" } } },
       "allOf": [
         { "if": { "properties": { "type": { "const": "enum" } } }, "then": { "required": ["options"] } },
         { "if": { "properties": { "type": { "const": "list" } } }, "then": { "required": ["items"] } },
@@ -95,6 +96,7 @@
       "shape": { "enum": ["table", "row", "series"] },
       "params": { "type": "array", "items": { "$ref": "#/$defs/name" } },
       "needs": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+      "needs-any": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/name" } },
       "key": { "type": "array", "items": { "type": "string" } },
       "order": { "type": "array", "items": { "type": "string" } },
       "axis": { "type": "string" },

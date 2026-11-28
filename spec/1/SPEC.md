@@ -145,7 +145,9 @@ A `list` parameter of more than 32 items is audited by its item count beside the
 a `table` by its row count likewise.
 
 An option MUST NOT be a `document` or a `table`. Each MAY declare `default`, `required`, `min`,
-`max`, `allowed`, `label`, `help`, `unit`. The host normalises a request's parameters before the engine sees them: defaults
+`max`, `allowed`, `label`, `help`, `unit`; an `int` or `number` MAY declare `words`, its named values (`words: { all: 0 }`: the word
+`all` is the value 0), so a caller may give a setting in the words its configuration uses. The host normalises a request's parameters
+before the engine sees them: words replaced by their values (a word and its value are one request, one stamp), defaults
 filled, types converted, unknown names refused (`ENG-3001`), values outside what is allowed refused (`ENG-3002`). An engine
 therefore receives only declared names with values of the declared types, sorted by name. An engine MUST NOT read a parameter
 it does not declare for the output asked. [K]
@@ -265,7 +267,7 @@ of 4.3 are the only others an engine ever implements.
 
 ```java
 public interface Engine {
-    /** The descriptor, read from the jar's own file. MUST equal that file. */
+    /** The descriptor, read from the jar's own file. MUST equal that file. MUST return the same value on every call, at constant cost (4.1). */
     Descriptor descriptor();
 
     /** First call, once. Reads and validates the descriptor and options in the context; acquires no heavy resource. Refuse with EngineException (the reason is shown). */
@@ -305,6 +307,10 @@ An engine's class MUST be registered for `java.util.ServiceLoader` in its JAR (1
 constructor without parameters, which MUST do no work. A host finds the class only through `ServiceLoader`
 (`Provider.type()`), creates one object with that constructor per engine instance (per tenant, per test) and MAY create several
 in one JVM. [K]
+
+`descriptor()` is a constant: a host MAY call it on every request and every table, so an engine reads its file once (at the
+first call, kept by the engine object, never in static state) and returns the same `Descriptor` thereafter. Parsing the file
+per call is a defect (R2 speed design: 6 % of a warm ask spent re-reading a 700-line descriptor). [K: `repeat`]
 
 ### 4.2 `Session` (required)
 
@@ -384,6 +390,25 @@ public interface EngineContext {
      * that compares two snapshots. The host finds or opens that session within the same limits. Empty: no rows there.
      */
     Optional<Supplier> peer(Snapshot other);
+
+    /** The host's kept images (18 rule 8). A host without them answers Kept.NONE: nothing found, each build an image of its own. */
+    default Kept kept() { return Kept.NONE; }
+}
+
+/** Images an engine builds from a session's inputs and reads many times, kept once in memory the host owns (18 rule 8). */
+public interface Kept {
+    Optional<Image> find(Session session, String name) throws EngineException;       // the image of this name for the session's key, or empty
+    Image build(Session session, String name, ImageBuilder builder) throws EngineException;   // found, or built once (one builder per key)
+    interface ImageBuilder { void write(ImageWriter writer) throws EngineException; }
+}
+public interface Image {                       // sealed, read-only, read in place under its lease
+    String name();  Lease lease();  Set<String> parts();  long bytes();
+    FloatVectors floats(String part);  DoubleVectors doubles(String part);  ByteBuffer bytes(String part);
+}
+public interface ImageWriter {                 // each part once; the host seals the image when the builder returns
+    void floats(String part, int rows, int width, FloatRows source) throws EngineException;
+    void doubles(String part, int rows, int width, DoubleRows source) throws EngineException;
+    void bytes(String part, ByteBuffer data) throws EngineException;
 }
 
 public interface MemoryBudget {
@@ -466,9 +491,11 @@ public interface Batch {
    scan is offered or not, under each column's `exact` class (8.1 rule 6), and MUST NOT depend on a host offering it. [K] The
    list of functions is closed; anything else an engine computes from `scan`.
 7. A host MUST stop a scan or a grouped scan at its source when the request's `Control` is cancelled.
-8. **A stamp is not a read.** `InputTable.stamp()` MUST NOT read rows: it is composed from the data versions of the bound tables for
-   the snapshot. A session's input stamps are fixed when it becomes `READY`; a moved data version makes the session stale (7.2), it
-   never changes under it.
+8. **An input's stamp names the version read.** A host composes an input's stamp from its sources' data versions (no row is read
+   for a stamp; one form whether or not the input was read: per kind its version, `?` when the source names none, `absent` when no
+   kind is bound) and fixes it for the session. Every read is of one version (the versions taken before and after it are equal, else
+   it is read again) and MUST be of the version the session's stamp names: a read that finds a newer one makes the session stale
+   and is refused as `ENG-5025` ("preparing"), never delivered under the old stamp.
 
 ### 5.3 `Control`
 
@@ -545,6 +572,7 @@ not name the engine's class: the JAR's `META-INF/services/com.ash.engine.Engine`
 | `shape` | | `table` (default), `row` (exactly one row), `series` (a table ordered along `axis`) |
 | `params` | | the parameter names it accepts (default: none) |
 | `needs` | | the inputs it cannot be answered without (default: all required inputs) |
+| `needs-any` | | optional inputs that supply the same thing two ways (`[ pnl-vector, scenario-pv ]`): it cannot be answered without at least one of them; when none is given, its missing line names one of them |
 | `key` | for `table`, `series` | key columns |
 | `order` | | columns the rows are sorted by (default: the key) |
 | `axis` | for `series` | the ordering column |
@@ -657,6 +685,7 @@ handed through unchanged (a host masks it for a viewer who has that input column
       "shape": { "enum": ["table", "row", "series"] },
       "params": { "type": "array", "items": { "$ref": "#/$defs/name" } },
       "needs": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+      "needs-any": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/name" } },
       "key": { "type": "array", "items": { "type": "string" } },
       "order": { "type": "array", "items": { "type": "string" } },
       "axis": { "type": "string" },
@@ -669,7 +698,8 @@ handed through unchanged (a host masks it for a viewer who has that input column
 
 ### 6.4 Rules the schema cannot say
 
-1. Every name in an output's `params` MUST be in `params`; every name in `needs` and `partition.input` in `inputs`. [K]
+1. Every name in an output's `params` MUST be in `params`; every name in `needs`, `needs-any` and `partition.input` in `inputs`;
+   `needs-any` names at least two inputs, none of them required. [K]
 2. `explain` and `workbook` MUST be listed when any column has `measure: true`. [K]
 3. Every option, parameter, input, output and column MUST have words (`about`, `label` or `help`). [K]
 4. `key` columns MUST be non-nullable and MUST NOT be measures. [K]
@@ -732,6 +762,19 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
    snapshot together with `Visibility.signature`. A host MAY keep such a session open for later requests of that signature;
    an engine reads the stamp of each `request`-mode table when it uses it, and MUST NOT serve from state built on another
    stamp.
+4. A `STALE` session MAY answer new requests until its successor (opened by the host from the new inputs) is `READY`; each such
+   answer carries a note naming the snapshot and saying a newer version is being prepared, and is stamped with the stale
+   session's own input stamps. When the successor is `READY` the host swaps and closes the stale session after its last call.
+   A host never serves a snapshot the lake has moved past without that note. When a preparation (9.3 rule 4) runs for the
+   snapshot, the successor is the preparation's: it is held back from other callers, who keep the stale session's noted answers,
+   until the preparation has filled the cache, so no caller builds what the preparation builds.
+5. A request for a session that is `OPENING` waits at most `limits.open-wait-seconds` (9.1; default 2) when it is
+   interactive, then is answered `ENG-5025` (UNAVAILABLE, "preparing"): the snapshot, since when, the stage the engine last
+   named through `Control.progress` while opening, and a retry time (HTTP 503 with `Retry-After`). The open goes on; the
+   next request finds it opening or ready. A host's own preparation (a `prepare` ask, class EVENT) waits for the open.
+6. Session state an engine derives from its inputs (books, measures, a viewer's row selection) is allowed: it is counted in
+   `memoryBytes`, has no eviction of its own and is released at `close` (8.6 rule 5). Anything meant to outlive the session is
+   an answer (the host's cache) or a kept image (18 rule 8).
 
 ### 7.3 Request
 
@@ -935,12 +978,12 @@ Normative for Drishti; another host MAY use the same schema.
 | `snapshot` | | `hot` (sessions kept open), `pinned`, `idle-close` |
 | `inputs.<name>` | | binding left open by contracts (10.2): `kinds: [..]` or `table: <lake table>`; `columns: { <contract column>: <table column> }`; `where:` one Rachana-EL expression over a row (`@.`), hermetic; `as-of: date` (the default: the snapshot date's rows) or `on-or-before` (each record's latest version on or before the date: a reference kind loaded once, not every day); `field: <list field>` (the input's rows are the items of each record's list-of-records field, the record's own columns beside them) |
 | `options` | | the engine's options; checked against the descriptor |
-| `triggers` | | list (9.3); default `[ { on: request } ]` |
-| `asks.<name>` | | a named request for triggers: `{ outputs, params, snapshot, as }` |
+| `triggers` | | list (9.3); default `[ { on: request } ]`; a trigger's `ask` is one named ask or a list of them, run in order |
+| `asks.<name>` | | a named request for triggers: `{ outputs, params, snapshot, as, prepare }`; `prepare: true` opens and caches without publishing (9.3 rule 4) |
 | `outputs.<name>` | | `enabled`, `serve: [protocol, flight]`, `live: true`, `store: { lake, table, mode }`, `access` |
 | `uses.<port>` | | `{ engine, output }` |
 | `access` | yes | `opens: [..]`, `visibility: <host rule>`, `isolation`: `per-viewer` or `shared` (8.6 rule 7). Default: `shared` when a certificate beside the JAR lists the `filter-equivalence` and `interleaving` laws, else `per-viewer`; `shared` without that certificate refuses the start |
-| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb`, `refusal-ttl-seconds` |
+| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5) |
 | `placement` | | `roles`, `nodes`, `shards: { count }` |
 
 ### 9.2 JSON Schema (the value of `drishti.engines.<id>`)
@@ -968,14 +1011,14 @@ Normative for Drishti; another host MAY use the same schema.
       "not": { "required": ["kinds", "table"] } } },
     "options": { "type": "object" },
     "triggers": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["on"], "properties": {
-      "on": { "enum": ["request", "schedule", "data-version", "changes", "after"] },
+      "on": { "enum": ["request", "schedule", "data-version", "changes", "after", "start"] },
       "cron": { "type": "string" }, "zone": { "type": "string" }, "every": { "type": "string" },
       "input": { "type": "string" }, "inputs": { "type": "array", "items": { "type": "string" } },
       "from": { "type": "string" }, "engine": { "type": "string" }, "output": { "type": "string" },
-      "ask": { "type": "string" }, "quiet": { "type": "string" }, "max-wait": { "type": "string" } } } },
+      "ask": { "oneOf": [ { "type": "string" }, { "type": "array", "items": { "type": "string" } } ] }, "quiet": { "type": "string" }, "max-wait": { "type": "string" } } } },
     "asks": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": false,
       "required": ["outputs"], "properties": { "outputs": { "type": "array", "items": { "type": "string" } },
-        "params": { "type": "object" }, "snapshot": { "type": "object" }, "as": { "type": "string" } } } },
+        "params": { "type": "object" }, "snapshot": { "type": "object" }, "as": { "type": "string" }, "prepare": { "type": "boolean" } } } },
     "outputs": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": false, "properties": {
       "enabled": { "type": ["boolean", "string"] },
       "serve": { "type": "array", "items": { "enum": ["protocol", "flight"] } },
@@ -991,7 +1034,7 @@ Normative for Drishti; another host MAY use the same schema.
     "limits": { "type": "object", "additionalProperties": false, "properties": {
       "memory-mb": { "type": "integer", "minimum": 0 }, "threads": { "type": "integer", "minimum": 0 },
       "request-seconds": { "type": "integer", "minimum": 1 }, "disk-gb": { "type": "integer", "minimum": 0 },
-      "refusal-ttl-seconds": { "type": "integer", "minimum": 0 },
+      "refusal-ttl-seconds": { "type": "integer", "minimum": 0 }, "open-wait-seconds": { "type": "integer", "minimum": 0 },
       "concurrent": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } } } },
     "placement": { "type": "object" }
   }
@@ -1004,11 +1047,24 @@ Normative for Drishti; another host MAY use the same schema.
 |---|---|---|
 | `request` | a caller asks | opens or finds the session; `ask` |
 | `schedule` | `cron` with `zone`, or `every` | runs the named `ask` in class `BATCH` as the identity `as` names |
-| `data-version` | the stamp of one of `inputs` (default: all) moved | marks sessions stale; reopens hot ones; re-asks stored and subscribed requests in class `EVENT` |
+| `start` | the engine reaches `RUNNING` | runs the named `ask` (a `prepare` ask: the newest snapshot opened and its answers cached before any user asks) in class `EVENT` |
+| `data-version` | the stamp of one of `inputs` (default: all) moved, **or a new snapshot of them landed** (a newer business date, a new version of one: the lake's commit) | marks sessions stale (each answers, noted, until its successor is ready, 7.2 rule 4); prepares the new snapshot by the named `ask`; re-asks stored and subscribed requests in class `EVENT` |
 | `changes` | rows arrive on `from` (a live table or stream) for `input` | `apply`; re-asks subscribed requests (narrowed by `affected`); sends differences by key to live tables |
 | `after` | `engine`/`output` was stored | as `data-version` |
 
 1. A host MUST coalesce firings (`quiet`, `max-wait`) and MUST NOT run two `apply` calls of one session at once.
+4. A named ask with `prepare: true` (9.1, `asks.<name>.prepare`) opens the session of its snapshot (`snapshot: { date: latest }` is the
+   newest date its inputs hold), builds or maps its kept images and fills the host's answer cache with its outputs, as its `as`
+   identity (default `system`) in class `EVENT`; it publishes nothing. With shared isolation the prepared session, images and
+   answers are every viewer's. Preparation is the host's trigger, never a module's start-up listener and never a kernel branch
+   on an engine. An answer is kept under its request's stamp, so a prepare ask helps a user's ask from the cache only when it is
+   that request: the caller's outputs, and parameters from the same settings as the caller's (words, 3.2, where the setting's
+   vocabulary differs from the value's); a trigger runs several such asks as a list (`ask: [a, b]`), in order.
+5. The data-version look is the one way a host learns that inputs changed, and a host runs it for every running engine, whether
+   or not its file declares a `data-version` trigger (the trigger only adds the asks it runs): an open session whose inputs'
+   versions moved is stale, so a new data version is always a new key. A module that commits data the engine reads (a publish, a
+   load) tells the host which kind changed and the host looks at once instead of waiting for its next poll; it does not mark
+   sessions itself.
 2. A `changes` trigger whose source is not configured or not reachable is **not an error**: the engine serves its snapshot
    and the host shows "waiting: not configured". No engine start fails for an absent stream, schedule peer or supplier.
 3. A file MUST NOT contain code. `where` is the only expression; it is Rachana-EL, evaluated by the host, and MUST read
@@ -1150,6 +1206,7 @@ public final class EngineException extends Exception {
 | `ENG-5021` | REFUSED | partials that do not belong together |
 | `ENG-5023` | REFUSED | the engine is suspended (the words say "suspended" and why) |
 | `ENG-5024` | REFUSED | a view read after its lease ended: the version was unloaded while the answer was computed; ask again (18.2) |
+| `ENG-5025` | UNAVAILABLE | the snapshot is being prepared: its session is opening (7.2 rule 5); details `snapshot`, `since`, `stage`, `retry-after-seconds` |
 | `ENG-5030` | UNAVAILABLE | the engine is not installed on this server |
 | `ENG-5031` | UNAVAILABLE | the engine is off (who, when, why) |
 | `ENG-5032` | UNAVAILABLE | the engine is blocked (the start check that failed) |
@@ -1253,13 +1310,14 @@ is exact: all rows, in order, all listed columns; an unlisted column of the outp
 | `incremental` | half of each `changes: rows` input withheld, session opened, the rest applied | yes (capability) |
 | `additivity` | the partition unit's values split 1, 2 and 3 ways, partials assembled | yes (capability) |
 | `binding` | the other binding | yes (capability `process`) |
-| `absence` | each optional input removed in turn | outputs that do not `need` it unchanged; the others missing |
+| `absence` | each optional input removed in turn | outputs that do not `need` it unchanged (nor, while another of their `needs-any` is given, need it); the others missing, the line naming it or, for `needs-any`, one of its alternatives |
 | `seed` | another seed | unchanged for outputs not `stochastic` |
 | `explain` | every measure cell | 8.3 rules 1, 2, 6, 7 |
 | `overlay` | for each `table` parameter with `overlays`: the input physically changed by the case's rows, asked without the parameter | yes (8.8 rule 1) |
 | `pushdown` | every grouped scan offered by the kit's own exact executor; and every one refused | yes, under each column's `exact`; and `bits` with the option that declares `forces: exact-path` set `true` (6.4 rule 9, 8.1 rule 6) |
 | `interim` | a `Control` that ignores `interim` | the final answer unchanged (capability `progressive`) |
 | `isolation` | the case run per viewer: inputs read as the case's visibility, a session per signature | yes (8.6 rule 7) |
+| `image` | the case run twice with the host's kept images (18 rule 8): built by the first instance, found by the second | yes (18 rule 8) |
 
 ### 12.5 Gates
 
@@ -1805,6 +1863,19 @@ Normative. Where this section and an earlier one differ, this one wins and the e
 6. **Access.** The host resolves row rules and scope to a `RowSet`; masked columns are absent from the caller's `Columns`. No copy and no
    book per visibility.
 7. **The kit's zero-copy group**: allocation per call, backing identity, poison after a lease, the heap ceiling at size, the static scan.
+8. **Kept images** (`EngineContext.kept()`, 5.1). What an engine builds from its inputs and reads many times (a book's rows and
+   aggregates) is neither an input nor an answer: the engine writes it once through an `ImageWriter` and reads it back as views of an
+   `Image`. The host owns it: a file under its data folder (`<data>/engines/<id>/kept/<snapshot>/<name>-<digest>.kept`), written by
+   plain I/O to a part file and moved into place whole, mapped read-only part by part, laid out as Arrow lays out buffers
+   (little-endian, every part 64-byte aligned; a float32 or float64 part is one row-major buffer), its parts named in a header after
+   them. The host keys it: engine, version, descriptor hash, options hash, the session's snapshot, the stamps of the session's inputs,
+   the visibility signature (or `all` for a shared session's image of every row) and the name the engine gives. An engine names an
+   image, never a path, and cannot reach another key. One builder per key on a server (others wait); a file found after a restart, an
+   eviction or on another node with the same storage is mapped, never built again. The host leases an image to each session that found
+   or built it and ends the lease when the session closes; an image no session leases is released and deleted once a newer image of
+   the same snapshot and name exists, or while the folder is over its byte limit (`limits.disk-gb`). A view read after its lease ended
+   refuses with `ENG-5024`, never crashes. An engine keeps nothing of an image beyond its session; a session's heap holds the skeleton
+   it decodes from the image's byte parts only. [K: `image`, an answer equal whether its image was found or built]
 
 ## 19. The computation contract (draft 4; Drishti ENGINE_INTEGRATION_DESIGN section 18, EN-66 to EN-74, accepted 2026-11-22)
 

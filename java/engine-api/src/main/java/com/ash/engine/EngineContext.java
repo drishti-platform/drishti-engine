@@ -58,4 +58,12 @@ public interface EngineContext {
      * form; an engine calls it through {@link Stamps#of}.
      */
     Stamp stamp(Snapshot snapshot, Request request);
+
+    /**
+     * The host's kept images (specification 18 rule 8): what the engine builds from a session's inputs, kept once in memory the host owns
+     * and found again by a later session of the same inputs. A host without them answers {@link Kept#NONE} (each build an image of its own).
+     */
+    default Kept kept() {
+        return Kept.NONE;
+    }
 }

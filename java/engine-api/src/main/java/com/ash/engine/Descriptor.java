@@ -42,10 +42,21 @@ public record Descriptor(int format, String id, String version, String title, St
     public record Input(String contract, String about, boolean open, boolean required, String mode, List<String> key,
             List<String> columns, String vector, List<String> scopeColumns, String changes, List<String> orderedBy, List<String> per) {}
 
-    /** An option or parameter declaration (section 3.2). Absent keys are null. */
+    /**
+     * An option or parameter declaration (section 3.2). Absent keys are null. {@code words}: an {@code int} or {@code number}'s named
+     * values (such as {@code all: 0}); the host converts a word to its value before anything else, so a word and its value are one request.
+     */
     public record Typed(String type, Map<String, Object> schema, String contract, Integer maxRows, String overlays, String label,
             String help, String unit, Object defaultValue, boolean required, Double min, Double max, List<Object> allowed,
-            List<String> options, String items, Map<String, Typed> fields, String forces) {
+            List<String> options, String items, Map<String, Typed> fields, String forces, Map<String, Object> words) {
+
+        /** A declaration without named values. */
+        public Typed(String type, Map<String, Object> schema, String contract, Integer maxRows, String overlays, String label,
+                String help, String unit, Object defaultValue, boolean required, Double min, Double max, List<Object> allowed,
+                List<String> options, String items, Map<String, Typed> fields, String forces) {
+            this(type, schema, contract, maxRows, overlays, label, help, unit, defaultValue, required, min, max, allowed, options, items, fields,
+                    forces, null);
+        }
 
         /** True when this bool option forces the exact path ({@code forces: exact-path}, specification 8.1 rules 4 and 6). */
         public boolean forcesExactPath() {
@@ -69,9 +80,22 @@ public record Descriptor(int format, String id, String version, String title, St
         }
     }
 
-    /** One output (section 6.2.2). {@code shape}: {@code table}, {@code row} or {@code series}. */
+    /**
+     * One output (section 6.2.2). {@code shape}: {@code table}, {@code row} or {@code series}. {@code needsAny}: optional inputs of which
+     * it cannot be answered without at least one (inputs that supply the same thing two ways); empty when none.
+     */
     public record Output(String title, String about, String shape, List<String> params, List<String> needs, List<String> key,
-            List<String> order, String axis, List<Column> columns, boolean paged, boolean stochastic, String contract) {
+            List<String> order, String axis, List<Column> columns, boolean paged, boolean stochastic, String contract, List<String> needsAny) {
+
+        /** An output without alternative inputs. */
+        public Output(String title, String about, String shape, List<String> params, List<String> needs, List<String> key,
+                List<String> order, String axis, List<Column> columns, boolean paged, boolean stochastic, String contract) {
+            this(title, about, shape, params, needs, key, order, axis, columns, paged, stochastic, contract, List.of());
+        }
+
+        public Output {
+            needsAny = needsAny == null ? List.of() : List.copyOf(needsAny);
+        }
 
         /** The table schema an answer of this output, named {@code name}, has. */
         public TableSchema schema(String name) {

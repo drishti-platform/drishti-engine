@@ -60,6 +60,31 @@ class EngineFileTest {
         assertThat(f.check(D)).isEmpty();
     }
 
+    /** 9.1, 9.3: a start trigger and a prepare ask; limits.open-wait-seconds (default 2). */
+    @Test
+    void aPreparedDateIsAStartTriggerAndAPrepareAsk() throws Exception {
+        EngineFile plain = EngineFile.read("calc", FILE);
+        assertThat(plain.limits().openWaitSeconds()).isEqualTo(2);
+        assertThat(plain.asks().get("nightly").prepare()).isFalse();
+        EngineFile f = EngineFile.read("calc", FILE.replace("- { on: request }", "- { on: request }\n        - { on: start, ask: warm }")
+                .replace("nightly: { outputs: [ sum ], as: system }", "nightly: { outputs: [ sum ], as: system }\n        warm: { outputs: [ sum ], prepare: true }")
+                .replace("limits: { request-seconds: 5,", "limits: { request-seconds: 5, open-wait-seconds: 1,"));
+        assertThat(f.triggers()).extracting(EngineFile.Trigger::on).contains("start");
+        assertThat(f.asks().get("warm").prepare()).isTrue();
+        assertThat(f.limits().openWaitSeconds()).isEqualTo(1);
+        assertThat(f.check(D)).isEmpty();
+        assertThatThrownBy(() -> EngineFile.read("calc", FILE.replace("- { on: request }", "- { on: request }\n        - { on: start }")))
+                .hasMessageContaining("named ask");
+        EngineFile two = EngineFile.read("calc", FILE.replace("- { on: request }", "- { on: request }\n        - { on: start, ask: [ warm, nightly ] }")
+                .replace("nightly: { outputs: [ sum ], as: system }", "nightly: { outputs: [ sum ], as: system }\n        warm: { outputs: [ sum ], prepare: true }"));
+        EngineFile.Trigger start = two.triggers().stream().filter(t -> t.on().equals("start")).findFirst().orElseThrow();
+        assertThat(start.asks()).containsExactly("warm", "nightly");         // a list of named asks, run in order
+        assertThat(start.ask()).isEqualTo("warm");
+        assertThat(two.check(D)).isEmpty();
+        EngineFile unknown = EngineFile.read("calc", FILE.replace("- { on: request }", "- { on: request }\n        - { on: start, ask: [ nightly, cold ] }"));
+        assertThat(unknown.check(D)).extracting(Object::toString).anyMatch(p -> p.contains("cold"));
+    }
+
     @Test
     void anUnknownKeyOrADeletedKeyIsRefusedWithTheKey() {
         assertThatThrownBy(() -> EngineFile.read("calc", FILE.replace("changed:", "colour: red\n      changed:")))

@@ -59,6 +59,7 @@ public final class HostContext implements EngineContext {
     private final String optionsHash;
     private final List<String> audit = new CopyOnWriteArrayList<>();
     private final List<String> log = new CopyOnWriteArrayList<>();
+    private volatile com.ash.engine.Kept kept = com.ash.engine.Kept.NONE;
 
     /**
      * @param descriptor the engine's descriptor; its canonical form is hashed into every stamp
@@ -140,6 +141,17 @@ public final class HostContext implements EngineContext {
         String carried = request.hashFor(snapshot);                  // the host hashed it already to look the answer up
         return new Stamp(descriptor.id(), descriptor.version(), descriptorHash, optionsHash, inputStamps.apply(snapshot),
                 carried != null ? carried : Stamping.request(snapshot, request), request.seed());
+    }
+
+    /** The host's kept images for this instance ({@link KeptImages}); set before the engine starts. */
+    public HostContext kept(com.ash.engine.Kept images) {
+        this.kept = images == null ? com.ash.engine.Kept.NONE : images;
+        return this;
+    }
+
+    @Override
+    public com.ash.engine.Kept kept() {
+        return kept;
     }
 
     /** The audit notes the engine wrote, in order. */
