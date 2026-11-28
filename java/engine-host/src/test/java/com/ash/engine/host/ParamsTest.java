@@ -40,8 +40,10 @@ class ParamsTest {
             params:
               a: { type: number, default: 0, min: 0, label: A }
               how: { type: enum, options: [ up, down ], default: up, label: How }
+              window: { type: int, default: 0, min: 0, words: { all: 0 }, label: Window }
             outputs:
               sum: { title: Sum, about: a, shape: row, params: [ a, how ], columns: [ { name: SUM, type: number, label: Sum } ] }
+              last: { title: Last, about: a, shape: row, params: [ window ], columns: [ { name: SUM, type: number, label: Sum } ] }
             """);
 
     @Test
@@ -59,5 +61,28 @@ class ParamsTest {
                 e -> assertThat(e.code()).isEqualTo("ENG-3002"));
         assertThatThrownBy(() -> Params.request(D, List.of("difference"), Map.of())).isInstanceOfSatisfying(EngineException.class,
                 e -> assertThat(e.code()).isEqualTo("ENG-3003"));
+    }
+
+    @Test
+    void aWordIsItsValueSoAWordAndItsValueAreOneRequest() throws Exception {
+        assertThat(Params.request(D, List.of("last"), Map.of("window", "all"))).isEqualTo(Params.request(D, List.of("last"), Map.of("window", 0L)));
+        assertThat(Params.request(D, List.of("last"), Map.of("window", "250"))).containsEntry("window", 250L);
+        assertThatThrownBy(() -> Params.request(D, List.of("last"), Map.of("window", "most"))).isInstanceOfSatisfying(EngineException.class,
+                e -> assertThat(e.code()).isEqualTo("ENG-3002"));
+        assertThatThrownBy(() -> Descriptors.parse("""
+                engine: 1
+                id: calc
+                version: 1.0.0
+                title: A calculator
+                about: Adds.
+                publisher: { id: org.example, name: Example }
+                product: example-lab
+                api: "0.1"
+                inputs: {}
+                params:
+                  how: { type: text, words: { all: 0 }, label: How }
+                outputs:
+                  sum: { title: Sum, about: a, shape: row, params: [ how ], columns: [ { name: SUM, type: number, label: Sum } ] }
+                """)).hasMessageContaining("int or a number");
     }
 }

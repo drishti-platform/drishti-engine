@@ -75,6 +75,14 @@ class EngineFileTest {
         assertThat(f.check(D)).isEmpty();
         assertThatThrownBy(() -> EngineFile.read("calc", FILE.replace("- { on: request }", "- { on: request }\n        - { on: start }")))
                 .hasMessageContaining("named ask");
+        EngineFile two = EngineFile.read("calc", FILE.replace("- { on: request }", "- { on: request }\n        - { on: start, ask: [ warm, nightly ] }")
+                .replace("nightly: { outputs: [ sum ], as: system }", "nightly: { outputs: [ sum ], as: system }\n        warm: { outputs: [ sum ], prepare: true }"));
+        EngineFile.Trigger start = two.triggers().stream().filter(t -> t.on().equals("start")).findFirst().orElseThrow();
+        assertThat(start.asks()).containsExactly("warm", "nightly");         // a list of named asks, run in order
+        assertThat(start.ask()).isEqualTo("warm");
+        assertThat(two.check(D)).isEmpty();
+        EngineFile unknown = EngineFile.read("calc", FILE.replace("- { on: request }", "- { on: request }\n        - { on: start, ask: [ nightly, cold ] }"));
+        assertThat(unknown.check(D)).extracting(Object::toString).anyMatch(p -> p.contains("cold"));
     }
 
     @Test

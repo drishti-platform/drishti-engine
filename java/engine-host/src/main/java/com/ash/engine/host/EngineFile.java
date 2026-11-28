@@ -64,7 +64,20 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
 
     /** One trigger: {@code request}, {@code schedule}, {@code data-version}, {@code changes} or {@code after}, with its keys. */
     public record Trigger(String on, String cron, String zone, String every, String input, List<String> inputs, String from, String engine,
-            String output, String ask, String quiet, String maxWait) {}
+            String output, String ask, String quiet, String maxWait, List<String> asks) {
+
+        /** {@code asks}: the named asks it runs, in order ({@code ask:} a name or a list of names); {@code ask}: the first of them. */
+        public Trigger {
+            asks = asks == null ? (ask == null ? List.of() : List.of(ask)) : List.copyOf(asks);
+            ask = asks.isEmpty() ? null : asks.get(0);
+        }
+
+        /** A trigger that runs one named ask (or none). */
+        public Trigger(String on, String cron, String zone, String every, String input, List<String> inputs, String from, String engine,
+                String output, String ask, String quiet, String maxWait) {
+            this(on, cron, zone, every, input, inputs, from, engine, output, ask, quiet, maxWait, null);
+        }
+    }
 
     /**
      * A named request a trigger runs: outputs, parameters, snapshot, the identity it runs as; {@code prepare}: it opens the session, builds
@@ -201,8 +214,10 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
                 }
                 triggers.add(new Trigger(on, text(id, w + ".cron", t.get("cron")), text(id, w + ".zone", t.get("zone")), text(id, w + ".every", t.get("every")),
                         text(id, w + ".input", t.get("input")), texts(id, w + ".inputs", t.get("inputs")), text(id, w + ".from", t.get("from")),
-                        text(id, w + ".engine", t.get("engine")), text(id, w + ".output", t.get("output")), text(id, w + ".ask", t.get("ask")),
-                        text(id, w + ".quiet", t.get("quiet")), text(id, w + ".max-wait", t.get("max-wait"))));
+                        text(id, w + ".engine", t.get("engine")), text(id, w + ".output", t.get("output")), null,
+                        text(id, w + ".quiet", t.get("quiet")), text(id, w + ".max-wait", t.get("max-wait")),
+                        t.get("ask") instanceof List<?> ? texts(id, w + ".ask", t.get("ask")) : t.get("ask") == null ? List.of()
+                                : List.of(text(id, w + ".ask", t.get("ask")))));
             }
         }
         Map<String, NamedAsk> asks = new LinkedHashMap<>();
@@ -302,8 +317,10 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
         uses.keySet().stream().filter(p -> !d.uses().containsKey(p))
                 .forEach(p -> out.add(new Problem("ENG-1010", id + ": uses." + p + " is not a port of " + d.id())));
         for (Trigger t : triggers) {
-            if (t.ask() != null && !asks.containsKey(t.ask())) {
-                out.add(new Problem("ENG-1010", id + ": a " + t.on() + " trigger runs the ask " + t.ask() + ", which asks does not name"));
+            for (String a : t.asks()) {
+                if (!asks.containsKey(a)) {
+                    out.add(new Problem("ENG-1010", id + ": a " + t.on() + " trigger runs the ask " + a + ", which asks does not name"));
+                }
             }
             List<String> named = new ArrayList<>(t.inputs());
             if (t.input() != null) {

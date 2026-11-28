@@ -110,6 +110,9 @@ public final class Params {
         if (v == null) {
             return null;
         }
+        if (t.words() != null && v instanceof String w && t.words().containsKey(w.strip())) {
+            v = t.words().get(w.strip());                              // a named value is its value: one request, one stamp (3.2)
+        }
         Object c;
         try {
             c = switch (t.type()) {

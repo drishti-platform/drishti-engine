@@ -92,6 +92,12 @@ public final class Descriptors {
         d.outputs().forEach((name, o) -> {
             o.params().stream().filter(p -> !d.params().containsKey(p)).forEach(p -> out.add("outputs." + name + ".params names " + p + ", which params does not declare"));
             o.needs().stream().filter(p -> !d.inputs().containsKey(p)).forEach(p -> out.add("outputs." + name + ".needs names " + p + ", which inputs does not declare"));
+            o.needsAny().stream().filter(p -> !d.inputs().containsKey(p)).forEach(p -> out.add("outputs." + name + ".needs-any names " + p + ", which inputs does not declare"));
+            o.needsAny().stream().filter(p -> d.inputs().containsKey(p) && d.inputs().get(p).required())
+                    .forEach(p -> out.add("outputs." + name + ".needs-any names " + p + ", which is required: it belongs in needs"));
+            if (o.needsAny().size() == 1) {
+                out.add("outputs." + name + ".needs-any names one input: it belongs in needs");
+            }
             Set<String> cols = new LinkedHashSet<>();
             for (Descriptor.Column c : o.columns()) {
                 if (!cols.add(c.name())) {
@@ -354,7 +360,7 @@ public final class Descriptors {
 
         private Descriptor.Output output(String w, Object v) {
             Map<String, Object> o = map(w, v);
-            keys(w, o, Set.of("title", "about", "shape", "params", "needs", "key", "order", "axis", "columns", "paged", "stochastic", "contract"),
+            keys(w, o, Set.of("title", "about", "shape", "params", "needs", "needs-any", "key", "order", "axis", "columns", "paged", "stochastic", "contract"),
                     "title", "about", "columns");
             String shape = o.get("shape") == null ? "table" : text(w + ".shape", o.get("shape"));
             if (!Set.of("table", "row", "series").contains(shape)) {
@@ -386,7 +392,7 @@ public final class Descriptors {
                     names(w + ".params", o.get("params")), names(w + ".needs", o.get("needs")), texts(w + ".key", o.get("key")),
                     texts(w + ".order", o.get("order")), optText(w + ".axis", o.get("axis")), List.copyOf(cols),
                     flag(w + ".paged", o.get("paged"), false), flag(w + ".stochastic", o.get("stochastic"), false),
-                    o.get("contract") == null ? null : contract(w + ".contract", o.get("contract")));
+                    o.get("contract") == null ? null : contract(w + ".contract", o.get("contract")), names(w + ".needs-any", o.get("needs-any")));
         }
 
         private Map<String, Descriptor.Typed> typedMap(String w, Object v) {
@@ -401,7 +407,7 @@ public final class Descriptors {
         private Descriptor.Typed typed(String w, Object v) {
             Map<String, Object> t = map(w, v);
             keys(w, t, Set.of("type", "schema", "contract", "max-rows", "overlays", "label", "help", "unit", "default", "required", "min", "max",
-                    "allowed", "options", "items", "fields", "forces"), "type");
+                    "allowed", "options", "items", "fields", "forces", "words"), "type");
             String type = text(w + ".type", t.get("type"));
             if (!TYPED.contains(type)) {
                 throw bad(w + ".type", "one of " + new java.util.TreeSet<>(TYPED));
@@ -428,6 +434,22 @@ public final class Descriptors {
             if (forces != null && (!"exact-path".equals(forces) || !"bool".equals(type))) {
                 throw bad(w + ".forces", "forces: exact-path, on a bool option only");
             }
+            Map<String, Object> words = null;
+            if (t.get("words") != null) {
+                if (!"int".equals(type) && !"number".equals(type)) {
+                    throw bad(w + ".words", "named values, on an int or a number only");
+                }
+                Map<String, Object> named = new TreeMap<>();
+                for (Map.Entry<String, Object> e : map(w + ".words", t.get("words")).entrySet()) {
+                    Object x = e.getValue();
+                    boolean whole = x instanceof Long || x instanceof Integer;
+                    if (!(x instanceof Number) || "int".equals(type) && !whole || !e.getKey().matches("[a-z][a-z0-9-]*")) {
+                        throw bad(w + ".words." + e.getKey(), "a lower-case word naming a value of the " + type);
+                    }
+                    named.put(e.getKey(), whole ? (Object) ((Number) x).longValue() : (Object) ((Number) x).doubleValue());
+                }
+                words = Collections.unmodifiableMap(named);
+            }
             return new Descriptor.Typed(type, t.get("schema") == null ? null : map(w + ".schema", t.get("schema")),
                     t.get("contract") == null ? null : contract(w + ".contract", t.get("contract")),
                     t.get("max-rows") == null ? null : (int) nonNegative(w + ".max-rows", t.get("max-rows")),
@@ -435,7 +457,7 @@ public final class Descriptors {
                     optText(w + ".label", t.get("label")), optText(w + ".help", t.get("help")), optText(w + ".unit", t.get("unit")),
                     t.get("default"), flag(w + ".required", t.get("required"), false), number(w + ".min", t.get("min")), number(w + ".max", t.get("max")),
                     t.get("allowed") == null ? null : List.copyOf((List<Object>) list(w + ".allowed", t.get("allowed"))),
-                    t.get("options") == null ? null : texts(w + ".options", t.get("options")), items, fields, forces);
+                    t.get("options") == null ? null : texts(w + ".options", t.get("options")), items, fields, forces, words);
         }
 
         private static void need(String w, Map<String, Object> t, String key) {

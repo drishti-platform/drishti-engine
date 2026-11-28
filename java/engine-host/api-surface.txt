@@ -183,6 +183,7 @@ com.ash.engine.host.EngineFile$Store :: public java.lang.String com.ash.engine.h
 com.ash.engine.host.EngineFile$Store :: public java.lang.String com.ash.engine.host.EngineFile$Store.mode()
 com.ash.engine.host.EngineFile$Store :: public java.lang.String com.ash.engine.host.EngineFile$Store.table()
 com.ash.engine.host.EngineFile$Trigger :: public com.ash.engine.host.EngineFile$Trigger(java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.util.List<java.lang.String>,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String)
+com.ash.engine.host.EngineFile$Trigger :: public com.ash.engine.host.EngineFile$Trigger(java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.util.List<java.lang.String>,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.util.List<java.lang.String>)
 com.ash.engine.host.EngineFile$Trigger :: public final boolean com.ash.engine.host.EngineFile$Trigger.equals(java.lang.Object)
 com.ash.engine.host.EngineFile$Trigger :: public final int com.ash.engine.host.EngineFile$Trigger.hashCode()
 com.ash.engine.host.EngineFile$Trigger :: public final java.lang.String com.ash.engine.host.EngineFile$Trigger.toString()
@@ -197,6 +198,7 @@ com.ash.engine.host.EngineFile$Trigger :: public java.lang.String com.ash.engine
 com.ash.engine.host.EngineFile$Trigger :: public java.lang.String com.ash.engine.host.EngineFile$Trigger.output()
 com.ash.engine.host.EngineFile$Trigger :: public java.lang.String com.ash.engine.host.EngineFile$Trigger.quiet()
 com.ash.engine.host.EngineFile$Trigger :: public java.lang.String com.ash.engine.host.EngineFile$Trigger.zone()
+com.ash.engine.host.EngineFile$Trigger :: public java.util.List<java.lang.String> com.ash.engine.host.EngineFile$Trigger.asks()
 com.ash.engine.host.EngineFile$Trigger :: public java.util.List<java.lang.String> com.ash.engine.host.EngineFile$Trigger.inputs()
 com.ash.engine.host.EngineInstance :: public <T> T com.ash.engine.host.EngineInstance.request(java.util.concurrent.Callable<T>) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public <T> T com.ash.engine.host.EngineInstance.within(java.util.concurrent.Callable<T>) throws com.ash.engine.EngineException
@@ -407,6 +409,9 @@ com.ash.engine.host.Provided :: public static com.ash.engine.host.Provided com.a
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control,java.time.Duration) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>)
+com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.isStale(com.ash.engine.host.Sessions$Key)
+com.ash.engine.host.Sessions :: public synchronized com.ash.engine.Inputs com.ash.engine.host.Sessions.inputsOf(com.ash.engine.Session)
+com.ash.engine.host.Sessions :: public synchronized com.ash.engine.Inputs com.ash.engine.host.Sessions.inputsOf(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized com.ash.engine.host.Sessions$Key com.ash.engine.host.Sessions.keyOf(com.ash.engine.Session)
 com.ash.engine.host.Sessions :: public synchronized java.util.List<com.ash.engine.host.Sessions$Key> com.ash.engine.host.Sessions.keys()
 com.ash.engine.host.Sessions :: public synchronized java.util.List<com.ash.engine.host.Sessions$State> com.ash.engine.host.Sessions.states()

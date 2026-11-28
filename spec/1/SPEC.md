@@ -142,7 +142,9 @@ An engine MUST NOT put `NaN` or an infinity in a non-null `number` cell of an ou
 | `table` | rows the caller supplies, column types of 3.1 including vectors; the engine receives a `Table` | `contract`, `max-rows`; optionally `overlays: <input>` (8.8) | checks the rows against the contract and the bound (`ENG-3002`, `ENG-5004`), hashes them into the stamp, never stores them, audits the hash and the row count |
 
 An option MUST NOT be a `document` or a `table`. Each MAY declare `default`, `required`, `min`,
-`max`, `allowed`, `label`, `help`, `unit`. The host normalises a request's parameters before the engine sees them: defaults
+`max`, `allowed`, `label`, `help`, `unit`; an `int` or `number` MAY declare `words`, its named values (`words: { all: 0 }`: the word
+`all` is the value 0), so a caller may give a setting in the words its configuration uses. The host normalises a request's parameters
+before the engine sees them: words replaced by their values (a word and its value are one request, one stamp), defaults
 filled, types converted, unknown names refused (`ENG-3001`), values outside what is allowed refused (`ENG-3002`). An engine
 therefore receives only declared names with values of the declared types, sorted by name. An engine MUST NOT read a parameter
 it does not declare for the output asked. [K]
@@ -559,6 +561,7 @@ not name the engine's class: the JAR's `META-INF/services/com.ash.engine.Engine`
 | `shape` | | `table` (default), `row` (exactly one row), `series` (a table ordered along `axis`) |
 | `params` | | the parameter names it accepts (default: none) |
 | `needs` | | the inputs it cannot be answered without (default: all required inputs) |
+| `needs-any` | | optional inputs that supply the same thing two ways (`[ pnl-vector, scenario-pv ]`): it cannot be answered without at least one of them; when none is given, its missing line names one of them |
 | `key` | for `table`, `series` | key columns |
 | `order` | | columns the rows are sorted by (default: the key) |
 | `axis` | for `series` | the ordering column |
@@ -671,6 +674,7 @@ handed through unchanged (a host masks it for a viewer who has that input column
       "shape": { "enum": ["table", "row", "series"] },
       "params": { "type": "array", "items": { "$ref": "#/$defs/name" } },
       "needs": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+      "needs-any": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/name" } },
       "key": { "type": "array", "items": { "type": "string" } },
       "order": { "type": "array", "items": { "type": "string" } },
       "axis": { "type": "string" },
@@ -683,7 +687,8 @@ handed through unchanged (a host masks it for a viewer who has that input column
 
 ### 6.4 Rules the schema cannot say
 
-1. Every name in an output's `params` MUST be in `params`; every name in `needs` and `partition.input` in `inputs`. [K]
+1. Every name in an output's `params` MUST be in `params`; every name in `needs`, `needs-any` and `partition.input` in `inputs`;
+   `needs-any` names at least two inputs, none of them required. [K]
 2. `explain` and `workbook` MUST be listed when any column has `measure: true`. [K]
 3. Every option, parameter, input, output and column MUST have words (`about`, `label` or `help`). [K]
 4. `key` columns MUST be non-nullable and MUST NOT be measures. [K]
@@ -960,7 +965,7 @@ Normative for Drishti; another host MAY use the same schema.
 | `snapshot` | | `hot` (sessions kept open), `pinned`, `idle-close` |
 | `inputs.<name>` | | binding left open by contracts (10.2): `kinds: [..]` or `table: <lake table>`; `columns: { <contract column>: <table column> }`; `where:` one Rachana-EL expression over a row (`@.`), hermetic; `as-of: date` (the default: the snapshot date's rows) or `on-or-before` (each record's latest version on or before the date: a reference kind loaded once, not every day); `field: <list field>` (the input's rows are the items of each record's list-of-records field, the record's own columns beside them) |
 | `options` | | the engine's options; checked against the descriptor |
-| `triggers` | | list (9.3); default `[ { on: request } ]` |
+| `triggers` | | list (9.3); default `[ { on: request } ]`; a trigger's `ask` is one named ask or a list of them, run in order |
 | `asks.<name>` | | a named request for triggers: `{ outputs, params, snapshot, as, prepare }`; `prepare: true` opens and caches without publishing (9.3 rule 4) |
 | `outputs.<name>` | | `enabled`, `serve: [protocol, flight]`, `live: true`, `store: { lake, table, mode }`, `access` |
 | `uses.<port>` | | `{ engine, output }` |
@@ -997,7 +1002,7 @@ Normative for Drishti; another host MAY use the same schema.
       "cron": { "type": "string" }, "zone": { "type": "string" }, "every": { "type": "string" },
       "input": { "type": "string" }, "inputs": { "type": "array", "items": { "type": "string" } },
       "from": { "type": "string" }, "engine": { "type": "string" }, "output": { "type": "string" },
-      "ask": { "type": "string" }, "quiet": { "type": "string" }, "max-wait": { "type": "string" } } } },
+      "ask": { "oneOf": [ { "type": "string" }, { "type": "array", "items": { "type": "string" } } ] }, "quiet": { "type": "string" }, "max-wait": { "type": "string" } } } },
     "asks": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": false,
       "required": ["outputs"], "properties": { "outputs": { "type": "array", "items": { "type": "string" } },
         "params": { "type": "object" }, "snapshot": { "type": "object" }, "as": { "type": "string" }, "prepare": { "type": "boolean" } } } },
@@ -1039,7 +1044,9 @@ Normative for Drishti; another host MAY use the same schema.
    newest date its inputs hold), builds or maps its kept images and fills the host's answer cache with its outputs, as its `as`
    identity (default `system`) in class `EVENT`; it publishes nothing. With shared isolation the prepared session, images and
    answers are every viewer's. Preparation is the host's trigger, never a module's start-up listener and never a kernel branch
-   on an engine.
+   on an engine. An answer is kept under its request's stamp, so a prepare ask helps a user's ask from the cache only when it is
+   that request: the caller's outputs, and parameters from the same settings as the caller's (words, 3.2, where the setting's
+   vocabulary differs from the value's); a trigger runs several such asks as a list (`ask: [a, b]`), in order.
 5. The data-version trigger is the one way a host learns that inputs changed: a module that commits data the engine reads (a
    publish, a load) tells the host which kind changed and the host runs this trigger's look at once instead of waiting for its
    next poll; it does not mark sessions itself.
@@ -1288,7 +1295,7 @@ is exact: all rows, in order, all listed columns; an unlisted column of the outp
 | `incremental` | half of each `changes: rows` input withheld, session opened, the rest applied | yes (capability) |
 | `additivity` | the partition unit's values split 1, 2 and 3 ways, partials assembled | yes (capability) |
 | `binding` | the other binding | yes (capability `process`) |
-| `absence` | each optional input removed in turn | outputs that do not `need` it unchanged; the others missing |
+| `absence` | each optional input removed in turn | outputs that do not `need` it unchanged (nor, while another of their `needs-any` is given, need it); the others missing, the line naming it or, for `needs-any`, one of its alternatives |
 | `seed` | another seed | unchanged for outputs not `stochastic` |
 | `explain` | every measure cell | 8.3 rules 1, 2, 6, 7 |
 | `overlay` | for each `table` parameter with `overlays`: the input physically changed by the case's rows, asked without the parameter | yes (8.8 rule 1) |

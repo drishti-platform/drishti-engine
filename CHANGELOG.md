@@ -16,6 +16,16 @@ R2 speed (2026-11-28, Drishti lane S2; R2 engine speed design steps 2, 7 and 9):
   (`Control.progress` words, `HostControl.words`), a stale session answers with a note until its successor is ready, `Sessions.states`
   for a host's card.
 
+R2 speed (2026-11-28, Drishti lane S2b):
+
+- A parameter or option of type `int` or `number` may declare `words` (`words: { all: 0 }`): the host replaces a word by its value
+  before normalising, so a word and its value are one request and one stamp (specification 3.2). `Descriptor.Typed.words`.
+- A trigger's `ask` may be a list of named asks, run in order (`EngineFile.Trigger.asks`; 9.1, 9.3 rule 4): a prepare ask fills the cache
+  only for the request it is, so a host prepares each request its pages make.
+- An output may declare `needs-any`, optional inputs that supply the same thing two ways (`[ pnl-vector, scenario-pv ]`): the kit's
+  `absence` law counts the output as needing an input when it is the last of its alternatives the case gives, and accepts a missing line
+  that names any of them (6.2.2, 6.3 rule 1, 12.4). `Descriptor.Output.needsAny`. `descriptor.schema.json` carries both keys.
+
 The repository, milestone E0/E1 of combined i8 (ENGINE_INTEGRATION_DESIGN section 14), built on the accepted decisions EN-1 to EN-55
 and the specification's draft 3 (`spec/1/SPEC.md`).
 
