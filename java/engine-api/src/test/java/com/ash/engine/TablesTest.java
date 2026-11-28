@@ -40,6 +40,23 @@ class TablesTest {
     }
 
     @Test
+    void rowsInOrderAreCheckedInOnePassAndKeptAsGiven() {
+        // in key order: taken as given (the arrays not permuted); a duplicate key next to its twin is found without a set
+        long[] n = {1, 2, 3};
+        Table t = Tables.of(S).columns(Map.of("K", new String[] {"a", "b", "c"}, "N", n, "X", new double[] {1, 2, 3})).build();
+        assertThat(t.integers("N")).isSameAs(n);
+        assertThatThrownBy(() -> Tables.of(S).row("a", 1L, 1.0).row("b", 2L, 2.0).row("b", 3L, 3.0).build()).hasMessageContaining("[b]");
+        // ordered by a column other than the key: sorted stably (ties keep their order), the key checked by a set
+        TableSchema byN = new TableSchema("t", S.columns(), List.of("K"), List.of("N"));
+        Table u = Tables.of(byN).row("z", 2L, 1.0).row("y", 1L, 2.0).row("x", 2L, 3.0).build();
+        assertThat(u.texts("K")).containsExactly("y", "z", "x");
+        assertThatThrownBy(() -> Tables.of(byN).row("a", 1L, 1.0).row("b", 2L, 2.0).row("a", 3L, 3.0).build()).hasMessageContaining("not unique");
+        // nulls first, numbers by value
+        TableSchema byX = new TableSchema("t", S.columns(), List.of("K"), List.of("X", "K"));
+        assertThat(Tables.of(byX).row("a", 1L, 2.0).row("b", 1L, null).row("c", 1L, -1.0).build().texts("K")).containsExactly("b", "c", "a");
+    }
+
+    @Test
     void wholeColumnsAreTakenNotCopied() {
         long[] n = {3, 4};
         Table t = Tables.of(S).columns(Map.of("K", new String[] {"x", "y"}, "N", n, "X", new double[] {1, Double.NaN})).build();

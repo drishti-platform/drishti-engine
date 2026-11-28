@@ -17,7 +17,6 @@ package com.ash.engine;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -189,36 +188,132 @@ public final class Tables {
                 return sortedAndChecked(unsorted);
             }
 
+            /**
+             * Rows already in the schema's order (the common case: an engine adds them in key order) are checked in one pass and never
+             * sorted; otherwise sorted (stable) by a comparator over the order columns' arrays, resolved once (never a column looked up
+             * by name per comparison). Key uniqueness: adjacent rows when the order begins with the key (equal keys sort together),
+             * else a set of the key values.
+             */
             private Table sortedAndChecked(ColumnTable t) {
                 int n = t.rows();
-                Integer[] idx = new Integer[n];
-                for (int i = 0; i < n; i++) {
-                    idx[i] = i;
+                Order[] order = new Order[schema.order().size()];
+                for (int i = 0; i < order.length; i++) {
+                    order[i] = new Order(t, schema.order().get(i));
                 }
-                Comparator<Integer> cmp = (a, b) -> 0;
-                for (String o : schema.order()) {
-                    cmp = cmp.thenComparing((a, b) -> compare(t, o, a, b));
+                boolean inOrder = true;
+                for (int r = 1; r < n && inOrder; r++) {
+                    inOrder = compare(order, r - 1, r) <= 0;
                 }
-                Arrays.sort(idx, cmp);
-                boolean identity = true;
-                for (int i = 0; i < n; i++) {
-                    identity &= idx[i] == i;
+                ColumnTable out = t;
+                if (!inOrder) {
+                    Integer[] idx = new Integer[n];
+                    for (int i = 0; i < n; i++) {
+                        idx[i] = i;
+                    }
+                    Arrays.sort(idx, (a, b) -> compare(order, a, b));
+                    out = permute(t, idx);
+                    for (int i = 0; i < order.length; i++) {
+                        order[i] = new Order(out, schema.order().get(i));
+                    }
                 }
-                ColumnTable out = identity ? t : permute(t, idx);
                 if (!schema.key().isEmpty()) {
-                    Set<List<Object>> seen = new HashSet<>();
-                    for (int r = 0; r < n; r++) {
-                        List<Object> k = new ArrayList<>();
-                        for (String kc : schema.key()) {
-                            Object v = out.value(kc, r);
-                            k.add(v instanceof double[] d ? Arrays.toString(d) : v);
+                    if (adjacentKeys()) {
+                        Order[] key = Arrays.copyOf(order, schema.key().size());
+                        for (int r = 1; r < n; r++) {
+                            if (compare(key, r - 1, r) == 0) {
+                                throw notUnique(out, r);
+                            }
                         }
-                        if (!seen.add(k)) {
-                            throw new IllegalArgumentException(schema.name() + ": the key " + schema.key() + " = " + k + " is not unique");
+                    } else {
+                        Set<List<Object>> seen = new HashSet<>();
+                        for (int r = 0; r < n; r++) {
+                            if (!seen.add(keyOf(out, r))) {
+                                throw notUnique(out, r);
+                            }
                         }
                     }
                 }
                 return out;
+            }
+
+            /** True when the order starts with the key's columns and none compares two different values equal (decimal) or is a list. */
+            private boolean adjacentKeys() {
+                List<String> key = schema.key();
+                if (schema.order().size() < key.size() || !schema.order().subList(0, key.size()).equals(key)) {
+                    return false;
+                }
+                for (String k : key) {
+                    ColumnSchema c = schema.column(k);
+                    if (c.carrier() == ColumnSchema.Carrier.LIST || "decimal".equals(c.type())) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            private List<Object> keyOf(ColumnTable t, int r) {
+                List<Object> k = new ArrayList<>();
+                for (String kc : schema.key()) {
+                    Object v = t.value(kc, r);
+                    k.add(v instanceof double[] d ? Arrays.toString(d) : v);
+                }
+                return k;
+            }
+
+            private IllegalArgumentException notUnique(ColumnTable t, int r) {
+                return new IllegalArgumentException(schema.name() + ": the key " + schema.key() + " = " + keyOf(t, r) + " is not unique");
+            }
+
+            private static int compare(Order[] order, int a, int b) {
+                for (Order o : order) {
+                    int c = o.compare(a, b);
+                    if (c != 0) {
+                        return c;
+                    }
+                }
+                return 0;
+            }
+
+            /** One order column, its arrays resolved once: nulls first, then by its carrier. */
+            private static final class Order {
+                private final boolean[] nulls;
+                private final ColumnSchema.Carrier carrier;
+                private final boolean decimal;
+                private final String[] texts;
+                private final long[] integers;
+                private final double[] numbers;
+                private final boolean[] flags;
+                private final String name;
+
+                Order(ColumnTable t, String col) {
+                    ColumnSchema c = t.schema().column(col);
+                    if (c == null) {
+                        throw new IllegalArgumentException(t.schema().name() + " has no column " + col);
+                    }
+                    name = col;
+                    carrier = c.carrier();
+                    decimal = "decimal".equals(c.type());
+                    nulls = t.nulls.get(col);
+                    texts = carrier == ColumnSchema.Carrier.TEXT ? (String[]) t.data.get(col) : null;
+                    integers = carrier == ColumnSchema.Carrier.INTEGER ? (long[]) t.data.get(col) : null;
+                    numbers = carrier == ColumnSchema.Carrier.NUMBER ? (double[]) t.data.get(col) : null;
+                    flags = carrier == ColumnSchema.Carrier.FLAG ? (boolean[]) t.data.get(col) : null;
+                }
+
+                int compare(int a, int b) {
+                    boolean na = nulls != null && nulls[a];
+                    boolean nb = nulls != null && nulls[b];
+                    if (na || nb) {
+                        return na && nb ? 0 : na ? -1 : 1;                      // nulls first
+                    }
+                    return switch (carrier) {
+                        case TEXT -> decimal ? new java.math.BigDecimal(texts[a]).compareTo(new java.math.BigDecimal(texts[b])) : texts[a].compareTo(texts[b]);
+                        case INTEGER -> Long.compare(integers[a], integers[b]);
+                        case NUMBER -> Double.compare(numbers[a], numbers[b]);
+                        case FLAG -> Boolean.compare(flags[a], flags[b]);
+                        case LIST -> throw new IllegalArgumentException("a list column cannot order rows: " + name);
+                    };
+                }
             }
 
             private ColumnTable permute(ColumnTable t, Integer[] idx) {
@@ -237,28 +332,6 @@ public final class Tables {
                     nulls.put(c.name(), dn);
                 }
                 return new ColumnTable(schema, idx.length, data, nulls);
-            }
-
-            private static int compare(ColumnTable t, String col, int a, int b) {
-                boolean na = t.isNull(col, a);
-                boolean nb = t.isNull(col, b);
-                if (na || nb) {
-                    return na && nb ? 0 : na ? -1 : 1;                              // nulls first
-                }
-                return switch (t.schema().column(col).carrier()) {
-                    case TEXT -> compareText(t.schema().column(col).type(), t.texts(col)[a], t.texts(col)[b]);
-                    case INTEGER -> Long.compare(t.integers(col)[a], t.integers(col)[b]);
-                    case NUMBER -> Double.compare(t.numbers(col)[a], t.numbers(col)[b]);
-                    case FLAG -> Boolean.compare(t.flags(col)[a], t.flags(col)[b]);
-                    case LIST -> throw new IllegalArgumentException("a list column cannot order rows: " + col);
-                };
-            }
-
-            private static int compareText(String type, String a, String b) {
-                if ("decimal".equals(type)) {
-                    return new java.math.BigDecimal(a).compareTo(new java.math.BigDecimal(b));
-                }
-                return a.compareTo(b);
             }
 
             private Object carrier(ColumnSchema c, Object a, boolean[] nl) {

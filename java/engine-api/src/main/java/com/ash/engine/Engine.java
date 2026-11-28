@@ -24,7 +24,10 @@ import java.util.List;
  */
 public interface Engine {
 
-    /** The descriptor, read from the jar's own file ({@link Descriptors#of}). MUST equal that file. */
+    /**
+     * The descriptor, read from the jar's own file ({@link Descriptors#of}). MUST equal that file, and MUST return the same value on every
+     * call at constant cost (specification 4.1): read once, kept by the engine object (never static state).
+     */
     Descriptor descriptor();
 
     /**
