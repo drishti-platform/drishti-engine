@@ -3,6 +3,9 @@
 
 ## 0.1.0 (unreleased)
 
+i9a lane O (2026-11-29): `Platform.PREFIXES` gains `org.bytedeco.` (JavaCPP and OpenBLAS provided by the host, one copy per JVM, parent-first;
+specification 17.1 rule 2, 17.2 rule 4); `EngineJarTest` covers it. The api-surface baseline is unchanged (the constant's type is).
+
 R2 speed (2026-11-28, Drishti lane S2; R2 engine speed design steps 2, 7 and 9):
 
 - `Tables.Builder` checks rows already in the schema's order in one pass and never sorts them (the order columns' arrays resolved once);

@@ -19,13 +19,16 @@ import java.util.List;
 
 /**
  * The platform packages (section 17.1): the engine API and the public packages of drishti-tools, Drishti Lake and Rachana. A host
- * provides them, shared and parent-first; an engine compiles against them and never carries them. The host's own packages
+ * provides them, shared and parent-first; an engine compiles against them and never carries them. {@code org.bytedeco.} (JavaCPP and the
+ * OpenBLAS preset) is a provided native library, not a family library: one copy per JVM, the host's (a second copy would load the one
+ * JNI library in two class loaders and fail); it has no family-library name ({@link #library} is null) and no descriptor version. The host's own packages
  * ({@code com.ash.engine.host}, {@code com.ash.engine.tck}) and every {@code internal} package are not handed over.
  */
 public final class Platform {
 
     /** The platform package prefixes, in dotted form. */
-    public static final List<String> PREFIXES = List.of("com.ash.engine.", "com.ash.tools.", "com.ash.lake.", "com.ash.rachana.");
+    public static final List<String> PREFIXES = List.of("com.ash.engine.", "com.ash.tools.", "com.ash.lake.", "com.ash.rachana.",
+            "org.bytedeco.");
 
     /** Packages under a platform prefix that a host keeps to itself. */
     public static final List<String> HOST_ONLY = List.of("com.ash.engine.host.", "com.ash.engine.tck.");

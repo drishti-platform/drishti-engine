@@ -75,6 +75,33 @@ class EngineJarTest {
         }
     }
 
+    @Test
+    void javacppAndOpenBlasAreTheHostsProvidedNativeLibrary(@TempDir Path dir) throws Exception {
+        assertThat(Platform.isPlatform("org.bytedeco.javacpp.Loader")).isTrue();
+        assertThat(Platform.isShared("org.bytedeco.openblas.global.openblas")).isTrue();
+        assertThat(Platform.isPlatform("org.bytedeco2.Other")).isFalse();
+        assertThat(Platform.library("org.bytedeco.javacpp.Loader")).isNull();
+        Path f = dir.resolve("empty2.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(f))) {
+            out.putNextEntry(new JarEntry("x.txt"));
+            out.closeEntry();
+        }
+        // the loader never reads the JAR for it: the host's loader is asked, so one JNI library is loaded by one loader
+        ClassLoader asked = new ClassLoader(getClass().getClassLoader()) {
+            @Override
+            public Class<?> loadClass(String name) throws ClassNotFoundException {
+                if (name.startsWith("org.bytedeco.")) {
+                    throw new ClassNotFoundException("host: " + name);
+                }
+                return super.loadClass(name);
+            }
+        };
+        try (EngineJarLoader l = new EngineJarLoader(f, asked)) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> l.loadClass("org.bytedeco.javacpp.Loader"))
+                    .isInstanceOf(ClassNotFoundException.class).hasMessageContaining("host: org.bytedeco.javacpp.Loader");
+        }
+    }
+
     static final String DESCRIPTOR = """
             engine: 1
             id: calc

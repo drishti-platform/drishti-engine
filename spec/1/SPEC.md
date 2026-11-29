@@ -1741,7 +1741,12 @@ every engine and every host; 17.4, 17.6 and 17.7 are normative for Drishti.
    build files MUST NOT name a host (for Drishti: `com.ash.drishti`, a `drishti.` setting, Spring, a servlet type). [K, by scan]
 2. The **platform packages** are `com.ash.engine..` and the public packages of `com.ash.tools..`, `com.ash.lake..` (the API and
    the contract model) and `com.ash.rachana..` (core). An engine MAY compile against them and MUST NOT carry them: a host
-   provides them (17.3).
+   provides them (17.3). One more package is provided, as a **native library** and not as a family library: `org.bytedeco..`
+   (JavaCPP and its OpenBLAS preset). A host that carries it provides one copy per JVM, parent-first like the platform packages, and
+   states its versions on its platform page (Drishti: `GET /api/v1/engines/platform`, `native`); an engine MAY compile against it and
+   MUST NOT carry it (a JNI library loads in one class loader only, so a second copy in an engine's loader could never bind next to the
+   host's). It has no descriptor `platform` entry and no version check: an engine uses it only behind the guard of 17.2 rule 4 and
+   falls back to Java when the host provides none. The kit keeps it on its test class path, so an engine runs stand-alone.
 3. Every other library an engine uses is its own and MUST be inside its JAR (17.2).
 4. Lake's readers and loader, the input adapters (`engine-inputs-files`, `engine-inputs-lake`) and the kit are for an engine's
    tests and its standalone command line. Inside a host an engine MUST read rows only through `Inputs` and `Supplier` (8.4).
@@ -1756,7 +1761,7 @@ every engine and every host; 17.4, 17.6 and 17.7 are normative for Drishti.
 3. A JAR MUST NOT contain a class of a platform package. [K] Every class reference in the JAR MUST resolve in the JAR itself,
    the platform packages or the JDK (a closed-world link check). [K]
 4. Native code MAY be carried as resources only, behind a guard that falls back to Java (8.4), and is unpacked under
-   `workDir()`. A JAR MUST NOT need a file beside it in order to load.
+   `workDir()`; the JavaCPP and OpenBLAS libraries of 17.1 rule 2 are the host's, not carried. A JAR MUST NOT need a file beside it in order to load.
 5. The file name is `<name>-<version>.jar`; a host identifies engines by descriptor id and version, never by file name.
 
 ### 17.3 Class loading
