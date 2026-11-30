@@ -45,6 +45,12 @@ public abstract class EngineBase implements Engine {
         this.id = Objects.requireNonNull(id, "id");
     }
 
+    /** @param descriptor the engine's descriptor, supplied at construction (an engine whose declaration is not a file beside its class). Does no work. */
+    protected EngineBase(Descriptor descriptor) {
+        this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
+        this.id = descriptor.id();
+    }
+
     /** The descriptor, read from the JAR's own file at the first call and kept by this object (4.1: constant, at constant cost). */
     @Override
     public final Descriptor descriptor() {

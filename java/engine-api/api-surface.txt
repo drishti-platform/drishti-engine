@@ -336,6 +336,7 @@ com.ash.engine.Engine :: public abstract void com.ash.engine.Engine.suspend() th
 com.ash.engine.Engine :: public default java.util.List<java.lang.String> com.ash.engine.Engine.notes()
 com.ash.engine.EngineApi :: public static final int com.ash.engine.EngineApi.FORMAT
 com.ash.engine.EngineApi :: public static final java.lang.String com.ash.engine.EngineApi.VERSION
+com.ash.engine.EngineBase :: protected com.ash.engine.EngineBase(com.ash.engine.Descriptor)
 com.ash.engine.EngineBase :: protected com.ash.engine.EngineBase(java.lang.String)
 com.ash.engine.EngineBase :: protected final com.ash.engine.EngineContext com.ash.engine.EngineBase.context()
 com.ash.engine.EngineBase :: protected final com.ash.engine.EngineMeter com.ash.engine.EngineBase.meter()

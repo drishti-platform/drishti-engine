@@ -33,6 +33,19 @@ import org.junit.jupiter.api.Test;
 /** M-T1: the common engine behaviour lives once, in {@link EngineBase} (specification 7.1 and 7.4). */
 class EngineBaseTest {
 
+    /** An engine whose descriptor is given at construction. */
+    static final class Supplied extends EngineBase {
+        Supplied(Descriptor d) {
+            super(d);
+        }
+
+        @Override
+        public Session session(Snapshot snapshot, Inputs inputs, Control control) throws EngineException {
+            requireServing();
+            throw new UnsupportedOperationException("none");
+        }
+    }
+
     static final Instant AT = Instant.parse("2026-11-30T09:00:00Z");
 
     /** An engine with nothing of its own but the hooks it is told to fail in and the reasons it is told to give. */
@@ -152,6 +165,16 @@ class EngineBaseTest {
             }
         }
         assertThat(refused).isEqualTo(6 * 4 - 4);
+    }
+
+    @Test
+    void anEngineWhoseDescriptorIsSuppliedAtConstructionReturnsItAndReadsNoFile() throws Exception {
+        Descriptor d = new Descriptor(1, "supplied", "1.0", null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null);
+        EngineBase e = new Supplied(d);
+        assertThat(e.descriptor()).isSameAs(d);
+        assertThat(e.health().state()).isNotNull();
+        assertThatThrownBy(() -> new Supplied(null)).isInstanceOf(NullPointerException.class);
     }
 
     @Test
