@@ -17,7 +17,9 @@ package com.ash.sample.engines;
 
 import com.ash.engine.Batch;
 import com.ash.engine.Changes;
+import com.ash.engine.Columns;
 import com.ash.engine.Table;
+import java.nio.DoubleBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -66,6 +68,20 @@ final class Observations {
                     continue;
                 }
                 rows.put(ids[i], new Object[] {groups[i], values[i], weights[i]});
+            }
+        }
+
+        /** Adds the rows of a columns view (read in place; only the rows kept are copied). */
+        void add(Columns c) {
+            DoubleBuffer values = c.numbers("VALUE");
+            DoubleBuffer weights = c.numbers("WEIGHT");
+            for (int i = 0; i < c.rows(); i++) {
+                String id = c.text("ID", i);
+                String group = c.text("GROUP", i);
+                if (id == null || group == null || c.isNull("VALUE", i) || c.isNull("WEIGHT", i)) {
+                    continue;
+                }
+                rows.put(id, new Object[] {group, values.get(i), weights.get(i)});
             }
         }
 

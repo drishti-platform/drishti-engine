@@ -6,6 +6,7 @@ class public abstract interface com.ash.engine.Assembling
 class public abstract interface com.ash.engine.Audit
 class public abstract interface com.ash.engine.Batch
 class public abstract interface com.ash.engine.BatchSink
+class public abstract interface com.ash.engine.Columns
 class public abstract interface com.ash.engine.Control
 class public abstract interface com.ash.engine.DoubleVectors
 class public abstract interface com.ash.engine.Engine
@@ -169,6 +170,18 @@ com.ash.engine.ColumnSchema$Carrier :: public static final com.ash.engine.Column
 com.ash.engine.ColumnSchema$Carrier :: public static final com.ash.engine.ColumnSchema$Carrier com.ash.engine.ColumnSchema$Carrier.LIST
 com.ash.engine.ColumnSchema$Carrier :: public static final com.ash.engine.ColumnSchema$Carrier com.ash.engine.ColumnSchema$Carrier.NUMBER
 com.ash.engine.ColumnSchema$Carrier :: public static final com.ash.engine.ColumnSchema$Carrier com.ash.engine.ColumnSchema$Carrier.TEXT
+com.ash.engine.Columns :: public abstract boolean com.ash.engine.Columns.flag(java.lang.String,int)
+com.ash.engine.Columns :: public abstract boolean com.ash.engine.Columns.isNull(java.lang.String,int)
+com.ash.engine.Columns :: public abstract com.ash.engine.ColumnSchema$Carrier com.ash.engine.Columns.carrier(java.lang.String)
+com.ash.engine.Columns :: public abstract com.ash.engine.Lease com.ash.engine.Columns.lease()
+com.ash.engine.Columns :: public abstract int com.ash.engine.Columns.rows()
+com.ash.engine.Columns :: public abstract java.lang.String com.ash.engine.Columns.text(java.lang.String,int)
+com.ash.engine.Columns :: public abstract java.nio.DoubleBuffer com.ash.engine.Columns.numbers(java.lang.String)
+com.ash.engine.Columns :: public abstract java.nio.LongBuffer com.ash.engine.Columns.integers(java.lang.String)
+com.ash.engine.Columns :: public abstract java.util.List<java.lang.String> com.ash.engine.Columns.names()
+com.ash.engine.Columns :: public default java.nio.ByteBuffer com.ash.engine.Columns.validity(java.lang.String)
+com.ash.engine.Columns :: public default java.nio.IntBuffer com.ash.engine.Columns.codes(java.lang.String)
+com.ash.engine.Columns :: public default java.util.List<java.lang.String> com.ash.engine.Columns.dictionary(java.lang.String)
 com.ash.engine.Control :: public abstract boolean com.ash.engine.Control.cancelled()
 com.ash.engine.Control :: public abstract java.time.Instant com.ash.engine.Control.deadline()
 com.ash.engine.Control :: public abstract void com.ash.engine.Control.check() throws com.ash.engine.EngineException
@@ -323,6 +336,7 @@ com.ash.engine.DoubleVectors :: public abstract double com.ash.engine.DoubleVect
 com.ash.engine.DoubleVectors :: public abstract int com.ash.engine.DoubleVectors.rows()
 com.ash.engine.DoubleVectors :: public abstract int com.ash.engine.DoubleVectors.width()
 com.ash.engine.DoubleVectors :: public abstract java.nio.DoubleBuffer com.ash.engine.DoubleVectors.row(int)
+com.ash.engine.DoubleVectors :: public default int com.ash.engine.DoubleVectors.length(int)
 com.ash.engine.DoubleVectors :: public default void com.ash.engine.DoubleVectors.addInto(double[],com.ash.engine.RowSet)
 com.ash.engine.Engine :: public abstract com.ash.engine.Descriptor com.ash.engine.Engine.descriptor()
 com.ash.engine.Engine :: public abstract com.ash.engine.EngineStats com.ash.engine.Engine.stats()
@@ -509,6 +523,7 @@ com.ash.engine.FloatVectors :: public abstract float com.ash.engine.FloatVectors
 com.ash.engine.FloatVectors :: public abstract int com.ash.engine.FloatVectors.rows()
 com.ash.engine.FloatVectors :: public abstract int com.ash.engine.FloatVectors.width()
 com.ash.engine.FloatVectors :: public abstract java.nio.FloatBuffer com.ash.engine.FloatVectors.row(int)
+com.ash.engine.FloatVectors :: public default int com.ash.engine.FloatVectors.length(int)
 com.ash.engine.FloatVectors :: public default void com.ash.engine.FloatVectors.addInto(double[],com.ash.engine.RowSet)
 com.ash.engine.GroupScan :: public com.ash.engine.GroupScan(java.util.List<java.util.List<java.lang.String>>,java.util.List<com.ash.engine.Aggregate>,java.lang.String,int)
 com.ash.engine.GroupScan :: public final boolean com.ash.engine.GroupScan.equals(java.lang.Object)
@@ -568,6 +583,7 @@ com.ash.engine.InputTable :: public abstract long com.ash.engine.InputTable.rows
 com.ash.engine.InputTable :: public abstract void com.ash.engine.InputTable.groups(com.ash.engine.GroupScan,com.ash.engine.BatchSink) throws com.ash.engine.EngineException
 com.ash.engine.InputTable :: public abstract void com.ash.engine.InputTable.scan(com.ash.engine.Scan,com.ash.engine.BatchSink) throws com.ash.engine.EngineException
 com.ash.engine.InputTable :: public abstract void com.ash.engine.InputTable.vectors(com.ash.engine.VectorScan,com.ash.engine.VectorSink) throws com.ash.engine.EngineException
+com.ash.engine.InputTable :: public default com.ash.engine.Columns com.ash.engine.InputTable.columns(java.util.List<com.ash.engine.ColumnSchema>) throws com.ash.engine.EngineException
 com.ash.engine.InputTable :: public default java.lang.Object com.ash.engine.InputTable.vectorView(java.lang.String) throws com.ash.engine.EngineException
 com.ash.engine.Inputs :: public abstract com.ash.engine.InputTable com.ash.engine.Inputs.table(java.lang.String)
 com.ash.engine.Inputs :: public abstract com.ash.engine.InputTable com.ash.engine.Inputs.table(java.lang.String,java.lang.String)
@@ -755,9 +771,14 @@ com.ash.engine.VectorScan :: public final java.lang.String com.ash.engine.Vector
 com.ash.engine.VectorScan :: public java.lang.String com.ash.engine.VectorScan.column()
 com.ash.engine.VectorScan :: public java.util.List<java.lang.String> com.ash.engine.VectorScan.texts()
 com.ash.engine.VectorSink :: public abstract void com.ash.engine.VectorSink.row(java.lang.String,double[],int,java.lang.String[])
+com.ash.engine.VectorViews :: public static com.ash.engine.Columns com.ash.engine.VectorViews.columns(int,java.util.Map<java.lang.String, ?>,java.util.Map<java.lang.String, java.util.BitSet>,com.ash.engine.Lease)
 com.ash.engine.VectorViews :: public static com.ash.engine.DoubleVectors com.ash.engine.VectorViews.doubles(java.nio.DoubleBuffer,int,com.ash.engine.Lease)
+com.ash.engine.VectorViews :: public static com.ash.engine.DoubleVectors com.ash.engine.VectorViews.doubles(java.util.List<java.nio.DoubleBuffer>,int,java.nio.IntBuffer,com.ash.engine.Lease)
 com.ash.engine.VectorViews :: public static com.ash.engine.DoubleVectors com.ash.engine.VectorViews.heap(java.util.List<double[]>,int)
+com.ash.engine.VectorViews :: public static com.ash.engine.DoubleVectors com.ash.engine.VectorViews.indexed(com.ash.engine.DoubleVectors,int[])
 com.ash.engine.VectorViews :: public static com.ash.engine.FloatVectors com.ash.engine.VectorViews.floats(java.nio.FloatBuffer,int,com.ash.engine.Lease)
+com.ash.engine.VectorViews :: public static com.ash.engine.FloatVectors com.ash.engine.VectorViews.floats(java.util.List<java.nio.FloatBuffer>,int,java.nio.IntBuffer,com.ash.engine.Lease)
+com.ash.engine.VectorViews :: public static com.ash.engine.FloatVectors com.ash.engine.VectorViews.indexed(com.ash.engine.FloatVectors,int[])
 com.ash.engine.Visibility :: public com.ash.engine.Visibility(java.lang.String,java.util.Map<java.lang.String, com.ash.engine.Filter>,java.util.Set<java.lang.String>)
 com.ash.engine.Visibility :: public final boolean com.ash.engine.Visibility.equals(java.lang.Object)
 com.ash.engine.Visibility :: public final int com.ash.engine.Visibility.hashCode()

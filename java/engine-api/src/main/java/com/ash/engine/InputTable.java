@@ -17,7 +17,10 @@ package com.ash.engine;
 
 import java.util.Set;
 
-/** One input's rows for the session's snapshot, delivered as column batches or vectors; optionally grouped at the source. */
+/**
+ * One input's rows for the session's snapshot, read as views ({@link #columns(java.util.List)}, {@link #vectorView}) or delivered as column
+ * batches or vectors (until API 0.2); optionally grouped at the source.
+ */
 public interface InputTable {
 
     String name();
@@ -49,11 +52,22 @@ public interface InputTable {
         java.util.List<double[]> rows = new java.util.ArrayList<>();
         int[] width = {0};
         vectors(new VectorScan(column, java.util.List.of(), Filter.ALL), (id, values, length, texts) -> {
-            double[] r = length < 0 ? new double[0] : java.util.Arrays.copyOf(values, length);
-            width[0] = Math.max(width[0], r.length);
+            double[] r = length < 0 ? null : java.util.Arrays.copyOf(values, length);   // null: the row has no vector (length -1)
+            width[0] = Math.max(width[0], r == null ? 0 : r.length);
             rows.add(r);
         });
         return VectorViews.heap(rows, width[0]);
+    }
+
+    /**
+     * The scalar columns {@code columns} as a view (specification 18.3; API 0.1.1): row {@code i} is the input's row {@code i} in
+     * {@link #scan} order, the rows the session may see; each column in the carrier its type names (a list is refused: read it with
+     * {@link #vectorView}); a column the table does not have, or the caller may not see, is absent from {@link Columns#names()}. A host
+     * answers with its own memory, shared by every session of the same data version and never copied for the engine. The default, for
+     * hosts that hold no view yet, scans once and copies the columns to the heap.
+     */
+    default Columns columns(java.util.List<ColumnSchema> columns) throws EngineException {
+        return VectorViews.copied(this, columns);
     }
 
     /** Push-down. true: the source can answer this grouped scan exactly; then {@link #groups} MAY be called. Cheap. */

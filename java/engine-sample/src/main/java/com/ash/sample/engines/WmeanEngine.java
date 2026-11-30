@@ -17,18 +17,17 @@ package com.ash.sample.engines;
 
 import com.ash.engine.Answer;
 import com.ash.engine.Assembling;
+import com.ash.engine.ColumnSchema;
 import com.ash.engine.Control;
 import com.ash.engine.EngineBase;
 import com.ash.engine.EngineContext;
 import com.ash.engine.EngineException;
 import com.ash.engine.EngineException.Kind;
-import com.ash.engine.Filter;
 import com.ash.engine.InputTable;
 import com.ash.engine.Inputs;
 import com.ash.engine.MemoryBudget;
 import com.ash.engine.Partial;
 import com.ash.engine.Request;
-import com.ash.engine.Scan;
 import com.ash.engine.Session;
 import com.ash.engine.Snapshot;
 import com.ash.engine.Stamp;
@@ -51,6 +50,10 @@ public final class WmeanEngine extends EngineBase implements Assembling {
     static final String INPUT = "observations";
     static final String OUTPUT = "mean-by-group";
     static final List<String> COLUMNS = List.of("ID", "GROUP", "VALUE", "WEIGHT");
+
+    /** The observation columns as a view asks them, each in its carrier. */
+    static final List<ColumnSchema> VIEW = List.of(ColumnSchema.of("ID", "string", true), ColumnSchema.of("GROUP", "string", true),
+            ColumnSchema.of("VALUE", "number", true), ColumnSchema.of("WEIGHT", "number", true));
 
     private volatile TableSchema schema;
 
@@ -76,10 +79,9 @@ public final class WmeanEngine extends EngineBase implements Assembling {
         MemoryBudget.Reservation hold = context().memory().reserve(65_536 + 40L * Math.max(t.rows(), 0), INPUT);
         try {
             Observations.Builder rows = new Observations.Builder();
-            t.scan(new Scan(COLUMNS, Filter.ALL, 4_096), batch -> {
-                control.check();
-                rows.add(batch);
-            });
+            control.check();
+            rows.add(t.columns(VIEW));                                  // the columns read in place (API 0.1.1), the rows kept are copied
+            control.check();
             return new WmeanSession(context(), meter(), schema, snapshot, rows.build(), List.of(), hold);
         } catch (EngineException | RuntimeException e) {
             hold.close();

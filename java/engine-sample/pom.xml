@@ -27,7 +27,7 @@
   <properties>
     <automatic.module.name>com.ash.sample.engines</automatic.module.name>
     <!-- the engine API this JAR is compiled against: the manifest says it, the descriptors' api must equal it (the kit checks) -->
-    <engine.api.built>0.1</engine.api.built>
+    <engine.api.built>0.1.1</engine.api.built>
   </properties>
   <dependencies>
     <!-- provided: the host's, shared and parent-first; never inside the engine JAR -->

@@ -529,7 +529,7 @@ not name the engine's class: the JAR's `META-INF/services/com.ash.engine.Engine`
 | `id`, `version`, `title`, `about` | yes | identity; `version` is semantic |
 | `publisher` | yes | `{ id, name }` |
 | `product` | yes | the product id the engine belongs to (a name: `drishti-risk`); a host's licence must grant it for the engine to start (`ENG-1014`, 17.8). Several engines of one JAR usually share it |
-| `api` | yes | the `major.minor` of `engine-api` the JAR was compiled against: `"1.4"` (17.5). DELETED: the range form of draft 1 |
+| `api` | yes | the `engine-api` whose API the JAR uses: `"1.4"`, or below 1.0 a patch that added it: `"0.1.1"` (17.5). DELETED: the range form of draft 1 |
 | `platform` | | `{ tools, lake, rachana }`: the `major.minor` of each family library the JAR references (17.5) |
 | `entry` | | **DELETED** (draft 2): the class is registered for `ServiceLoader` (17.2) |
 | `worker` | | `python:<module>:<Class>`: a non-Java engine carried in the JAR's resources and run by the process binding (14.1); such an engine registers no Java class |
@@ -1386,8 +1386,8 @@ engine tck bench --engine <jar> [--id <engine id>] --cases <dir> --out <file> [-
    MAY be added. A host MUST refuse a descriptor key it does not know (`ENG-1001`), so an engine that needs a newer minor
    says so in `api`.
 2. **`engine-api`** follows semantic versioning on its public packages. Within a major: no method is removed from an
-   interface an engine implements; a method added to one has a default. A descriptor's `api` MUST be the version the engine
-   was compiled against, and a host applies the one rule of 17.5 to it. [K]
+   interface an engine implements; a method added to one has a default. A descriptor's `api` MUST name a version whose API
+   holds everything the engine uses (17.5 rule 1), and a host applies the one rule of 17.5 to it. [K]
 3. **An engine** follows semantic versioning. Within a major it MUST NOT: remove or rename an output, column, parameter or
    option; change a type, key, order or default; change any value an existing case expects; make an optional input
    required. It MAY add outputs, nullable columns at the end, parameters and options with defaults that reproduce the old
@@ -1830,8 +1830,11 @@ security boundary: an engine loaded in process runs with the host's rights (17.6
 
 ### 17.5 Compatibility
 
-1. A descriptor's `api` MUST be the `major.minor` of the `engine-api` its JAR was compiled against, and `platform` MUST state
-   the same for each of `tools`, `lake` and `rachana` whose classes the JAR references. [K]
+1. A descriptor's `api` MUST name the `engine-api` whose API its JAR uses: `major.minor`, or below 1.0 `major.minor.patch` when
+   the patch added what it uses (`"0.1.1"`: `EngineBase`, `Health`'s roll-up, `Columns`, `length` and the views of
+   `VectorViews`). An engine that uses nothing added after `"0.1"` may keep `"0.1"` and runs on a 0.1 and a 0.1.1 host; one that
+   says `"0.1.1"` is blocked by a 0.1 host (rule 3) instead of failing on a missing class. `platform` MUST state `major.minor`
+   for each of `tools`, `lake` and `rachana` whose classes the JAR references. [K]
 2. A host provides one version of each. For each, the JAR is compatible exactly when the majors are equal and the host's minor
    is not less than the JAR's; for a version below 1.0 the minor is compared as the major and the patch as the minor.
 3. An incompatible JAR's engines are `blocked` (`ENG-1002` for the API, `ENG-1005` for a platform library) with one sentence
@@ -1885,9 +1888,23 @@ Normative. Where this section and an earlier one differ, this one wins and the e
    after its lease ends MUST refuse ("unloaded, ask again"), never crash; a host releases only what is unleased.
 3. **View types** (`com.ash.engine`, JDK only, Java 21, read-only `java.nio` buffers, little-endian): `Lease`, `RowSet` (row ordinals as
    runs or a bitmap), `Columns` (a piece of a table's scalar columns: `DoubleBuffer`, `LongBuffer`, dictionary-coded text, bitmaps),
-   `FloatVectors` and `DoubleVectors` (fixed-width rows, `row(i)`, `value(i, j)`, `addInto(acc, rows)`), `TableWriter` (a host buffer for
-   one large output). They replace the array `Batch` and the `VectorSink` (one handover, one way). Nothing is widened on the way: a sum
-   reads float32 rows into a float64 accumulator in the store's row order.
+   `FloatVectors` and `DoubleVectors` (fixed-width rows, `row(i)`, `value(i, j)`, `length(i)`, `addInto(acc, rows)`), `TableWriter` (a
+   host buffer for one large output). They replace the array `Batch` and the `VectorSink` (one handover, one way). Nothing is widened
+   on the way: a sum reads float32 rows into a float64 accumulator in the store's row order.
+   - **API 0.1.1** adds the views beside the handovers; **0.2** removes `Batch`, `BatchSink`, `VectorSink`, `InputTable.scan` and
+     `.vectors` once every engine has left them (until then a ratchet test holds the uses of `Batch` in engine sources to falling).
+   - `InputTable.columns(List<ColumnSchema>)`: the asked columns, each in the carrier its type names (`NUMBER` a `DoubleBuffer`, a
+     null reads NaN; `INTEGER` a `LongBuffer`, a null reads 0; `TEXT` by `text(column, row)`, with `codes` and `dictionary` when held
+     so; `FLAG` by `flag(column, row)`), `isNull` for every column, `validity` when held as an Arrow bitmap. Row `i` is the input's
+     row `i` in scan order, the rows the session may see; a column absent or masked is not in `names()`; a list column is read with
+     `vectorView`. A host answers from its own memory, shared by every session of the same data version; the API's default (for a
+     host without views) scans once into the heap.
+   - `InputTable.vectorView(column)`: a `FloatVectors` or `DoubleVectors` as the store holds the rows. `length(i)` is the row's own
+     length (the width for a full row; -1: the row has no vector). A host's view may be pieces behind one view
+     (`VectorViews.doubles(pieces, width, lengths, lease)`: whole rows a piece, a row never across two, so no part is bound to one
+     2 GB mapping) and a viewer's rows an index over it (`VectorViews.indexed(base, rows)`: no copy per visibility, rule 6).
+   - `VectorViews.columns(rows, arrays, nulls, lease)` wraps arrays a host hands over (no copy); `VectorViews.heap`, `.floats` and
+     `.doubles` wrap rows the same way.
 4. **Framing.** View buffers are laid out as Arrow lays them out; files gain an Arrow IPC header and footer written by the host with the
    official Arrow library. `engine-api` names no Arrow type.
 5. **Results.** Small answers are values (`Tables`); a large one is written once into a `TableWriter` the host provides and seals.
@@ -1897,7 +1914,8 @@ Normative. Where this section and an earlier one differ, this one wins and the e
 8. **Kept images** (`EngineContext.kept()`, 5.1). What an engine builds from its inputs and reads many times (a book's rows and
    aggregates) is neither an input nor an answer: the engine writes it once through an `ImageWriter` and reads it back as views of an
    `Image`. The host owns it: a file under its data folder (`<data>/engines/<id>/kept/<snapshot>/<name>-<digest>.kept`), written by
-   plain I/O to a part file and moved into place whole, mapped read-only part by part, laid out as Arrow lays out buffers
+   plain I/O to a part file and moved into place whole, mapped read-only part by part (a vector part in pieces of at most 1 GB of
+   whole rows; one format, `ImageFile`, shared with the host's own input vectors), laid out as Arrow lays out buffers
    (little-endian, every part 64-byte aligned; a float32 or float64 part is one row-major buffer), its parts named in a header after
    them. The host keys it: engine, version, descriptor hash, options hash, the session's snapshot, the stamps of the session's inputs,
    the visibility signature (or `all` for a shared session's image of every row) and the name the engine gives. An engine names an

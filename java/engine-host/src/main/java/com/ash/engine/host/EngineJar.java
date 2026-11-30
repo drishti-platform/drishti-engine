@@ -304,8 +304,8 @@ public final class EngineJar implements AutoCloseable {
         List<Problem> out = new ArrayList<>();
         if (!Versions.compatible(provided.api(), d.api())) {
             out.add(new Problem("ENG-1002", d.id() + " " + d.version() + " (" + file + ") was built for engine API " + d.api() + "; this host provides "
-                    + Versions.majorMinor(provided.api()) + ". Install a host release that provides " + d.api()
-                    + " or later, or the engine build for " + Versions.majorMinor(provided.api()) + ". Nothing else is affected."));
+                    + Versions.compared(provided.api()) + ". Install a host release that provides " + d.api()
+                    + " or later, or the engine build for " + Versions.compared(provided.api()) + ". Nothing else is affected."));
         }
         d.platform().forEach((lib, built) -> {
             String have = provided.of(lib);

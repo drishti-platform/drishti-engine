@@ -16,6 +16,7 @@ class public final class com.ash.engine.host.EngineTemplate
 class public final class com.ash.engine.host.HealthBoard
 class public final class com.ash.engine.host.HostContext implements com.ash.engine.EngineContext
 class public final class com.ash.engine.host.HostControl implements com.ash.engine.Control
+class public final class com.ash.engine.host.ImageFile
 class public final class com.ash.engine.host.KeptImages implements com.ash.engine.Kept implements java.lang.AutoCloseable
 class public final class com.ash.engine.host.Params
 class public final class com.ash.engine.host.Platform
@@ -30,6 +31,7 @@ class public final record com.ash.engine.host.Provided
 class public static final class com.ash.engine.host.AnswerCache$Kept
 class public static final class com.ash.engine.host.EngineJar$Refused extends java.lang.ReflectiveOperationException
 class public static final class com.ash.engine.host.EngineJar$Registered
+class public static final class com.ash.engine.host.ImageFile$Mapped
 class public static final enum com.ash.engine.host.EngineLib$State
 class public static final enum com.ash.engine.host.StartChecks$Trust
 class public static final record com.ash.engine.host.EngineFile$Access
@@ -47,6 +49,7 @@ class public static final record com.ash.engine.host.EngineLib$JarLine
 class public static final record com.ash.engine.host.HealthBoard$Entry
 class public static final record com.ash.engine.host.HealthBoard$PackHealth
 class public static final record com.ash.engine.host.HealthBoard$Report
+class public static final record com.ash.engine.host.ImageFile$Part
 class public static final record com.ash.engine.host.KeptImages$Keyed
 class public static final record com.ash.engine.host.KeptImages$Listed
 class public static final record com.ash.engine.host.KeptImages$Region
@@ -370,6 +373,27 @@ com.ash.engine.host.HostControl :: public void com.ash.engine.host.HostControl.c
 com.ash.engine.host.HostControl :: public void com.ash.engine.host.HostControl.check() throws com.ash.engine.EngineException
 com.ash.engine.host.HostControl :: public void com.ash.engine.host.HostControl.interim(com.ash.engine.Answer)
 com.ash.engine.host.HostControl :: public void com.ash.engine.host.HostControl.progress(double,java.lang.String)
+com.ash.engine.host.ImageFile :: public static com.ash.engine.host.ImageFile$Mapped com.ash.engine.host.ImageFile.open(java.nio.file.Path,com.ash.engine.host.KeptImages$Mapper,java.util.function.Predicate<java.util.Map<java.lang.String, java.lang.Object>>) throws java.io.IOException
+com.ash.engine.host.ImageFile :: public static final long com.ash.engine.host.ImageFile.PIECE_BYTES
+com.ash.engine.host.ImageFile :: public static void com.ash.engine.host.ImageFile.write(java.nio.file.Path,java.util.Map<java.lang.String, java.lang.Object>,com.ash.engine.Kept$ImageBuilder) throws java.io.IOException,com.ash.engine.EngineException
+com.ash.engine.host.ImageFile$Mapped :: public com.ash.engine.DoubleVectors com.ash.engine.host.ImageFile$Mapped.doubles(java.lang.String,java.lang.String,com.ash.engine.Lease)
+com.ash.engine.host.ImageFile$Mapped :: public com.ash.engine.FloatVectors com.ash.engine.host.ImageFile$Mapped.floats(java.lang.String,java.lang.String,com.ash.engine.Lease)
+com.ash.engine.host.ImageFile$Mapped :: public java.nio.ByteBuffer com.ash.engine.host.ImageFile$Mapped.bytes(java.lang.String)
+com.ash.engine.host.ImageFile$Mapped :: public java.nio.file.Path com.ash.engine.host.ImageFile$Mapped.file()
+com.ash.engine.host.ImageFile$Mapped :: public java.util.Map<java.lang.String, com.ash.engine.host.ImageFile$Part> com.ash.engine.host.ImageFile$Mapped.parts()
+com.ash.engine.host.ImageFile$Mapped :: public java.util.Map<java.lang.String, java.lang.Object> com.ash.engine.host.ImageFile$Mapped.header()
+com.ash.engine.host.ImageFile$Mapped :: public long com.ash.engine.host.ImageFile$Mapped.size()
+com.ash.engine.host.ImageFile$Mapped :: public void com.ash.engine.host.ImageFile$Mapped.release()
+com.ash.engine.host.ImageFile$Part :: public com.ash.engine.host.ImageFile$Part(java.lang.String,java.lang.String,int,int,long,long)
+com.ash.engine.host.ImageFile$Part :: public final boolean com.ash.engine.host.ImageFile$Part.equals(java.lang.Object)
+com.ash.engine.host.ImageFile$Part :: public final int com.ash.engine.host.ImageFile$Part.hashCode()
+com.ash.engine.host.ImageFile$Part :: public final java.lang.String com.ash.engine.host.ImageFile$Part.toString()
+com.ash.engine.host.ImageFile$Part :: public int com.ash.engine.host.ImageFile$Part.rows()
+com.ash.engine.host.ImageFile$Part :: public int com.ash.engine.host.ImageFile$Part.width()
+com.ash.engine.host.ImageFile$Part :: public java.lang.String com.ash.engine.host.ImageFile$Part.kind()
+com.ash.engine.host.ImageFile$Part :: public java.lang.String com.ash.engine.host.ImageFile$Part.name()
+com.ash.engine.host.ImageFile$Part :: public long com.ash.engine.host.ImageFile$Part.length()
+com.ash.engine.host.ImageFile$Part :: public long com.ash.engine.host.ImageFile$Part.offset()
 com.ash.engine.host.KeptImages :: public com.ash.engine.Image com.ash.engine.host.KeptImages.build(com.ash.engine.Session,java.lang.String,com.ash.engine.Kept$ImageBuilder) throws com.ash.engine.EngineException
 com.ash.engine.host.KeptImages :: public com.ash.engine.host.KeptImages(java.nio.file.Path,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.util.function.Function<com.ash.engine.Session, com.ash.engine.host.KeptImages$Keyed>,com.ash.engine.host.KeptImages$Mapper,long)
 com.ash.engine.host.KeptImages :: public int com.ash.engine.host.KeptImages.purge()
@@ -489,4 +513,5 @@ com.ash.engine.host.StartChecks$Verdict :: public java.lang.String com.ash.engin
 com.ash.engine.host.StartChecks$Verdict :: public java.util.List<com.ash.engine.host.Problem> com.ash.engine.host.StartChecks$Verdict.problems()
 com.ash.engine.host.StartChecks$Verdict :: public java.util.Optional<com.ash.engine.host.Certificate> com.ash.engine.host.StartChecks$Verdict.certificate()
 com.ash.engine.host.Versions :: public static boolean com.ash.engine.host.Versions.compatible(java.lang.String,java.lang.String)
+com.ash.engine.host.Versions :: public static java.lang.String com.ash.engine.host.Versions.compared(java.lang.String)
 com.ash.engine.host.Versions :: public static java.lang.String com.ash.engine.host.Versions.majorMinor(java.lang.String)

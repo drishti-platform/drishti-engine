@@ -78,13 +78,13 @@ class DropInIT {
 
     @Test
     void anApiTooNewIsRefusedWithBothVersionsAndWhatToDo(@TempDir Path lib) throws Exception {
-        rewrite(JAR, lib.resolve("engine-sample-next.jar"), "wmean", "api: \"0.1\"", "api: \"0.9\"", null, null);
+        rewrite(JAR, lib.resolve("engine-sample-next.jar"), "wmean", "api: \"0.1.1\"", "api: \"0.9\"", null, null);
         try (EngineLib l = EngineLib.scan(lib, getClass().getClassLoader(), Provided.of("1.1", null, "1.0"), Map.of("wmean", true, "group-totals", true))) {
             EngineLib.Entry e = l.entry("wmean");
             assertThat(e.state()).isEqualTo(EngineLib.State.BLOCKED);
             assertThat(e.code()).isEqualTo("ENG-1002");
-            assertThat(e.words()).isEqualTo("wmean 1.0.0 (engine-sample-next.jar) was built for engine API 0.9; this host provides 0.1. "
-                    + "Install a host release that provides 0.9 or later, or the engine build for 0.1. Nothing else is affected.");
+            assertThat(e.words()).isEqualTo("wmean 1.0.0 (engine-sample-next.jar) was built for engine API 0.9; this host provides 0.1.1. "
+                    + "Install a host release that provides 0.9 or later, or the engine build for 0.1.1. Nothing else is affected.");
             assertThat(l.entry("group-totals").state()).isEqualTo(EngineLib.State.RUNNING);
         }
     }

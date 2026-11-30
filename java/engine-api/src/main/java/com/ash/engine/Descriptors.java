@@ -42,6 +42,7 @@ public final class Descriptors {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,63}");
     private static final Pattern VERSION = Pattern.compile("\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?");
     private static final Pattern BUILT = Pattern.compile("\\d+\\.\\d+");
+    private static final Pattern API = Pattern.compile("\\d+\\.\\d+(\\.\\d+)?");
     private static final Pattern CONTRACT = Pattern.compile("[a-z][a-z0-9-]*/[a-z][a-z0-9-]*@\\d+");
     private static final Pattern EXACT = Pattern.compile("bits|text|relative:[0-9.eE-]+");
     private static final Pattern LATENCY = Pattern.compile("(\\d+)(ms|s)");
@@ -313,7 +314,7 @@ public final class Descriptors {
             }
             return new Descriptor(1, id, version, text("title", m.get("title")), text("about", m.get("about")),
                     new Descriptor.Publisher(text("publisher.id", pub.get("id")), text("publisher.name", pub.get("name"))), name("product", m.get("product")),
-                    match("api", text("api", m.get("api")), BUILT, "major.minor such as \"1.0\" (quoted)"), Collections.unmodifiableMap(platform), worker, codes, licence,
+                    match("api", text("api", m.get("api")), API, "major.minor such as \"1.0\", or major.minor.patch such as \"0.1.1\" (quoted)"), Collections.unmodifiableMap(platform), worker, codes, licence,
                     List.copyOf(dims), Collections.unmodifiableMap(inputs), options, params, Collections.unmodifiableMap(outputs),
                     Collections.unmodifiableSet(caps), partition, Collections.unmodifiableMap(uses), limits, Collections.unmodifiableMap(aliases),
                     Collections.unmodifiableMap(m));
