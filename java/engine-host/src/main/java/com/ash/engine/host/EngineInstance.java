@@ -38,6 +38,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * One engine instance and its lifecycle (specification 7.1): init, start, suspend, resume, shutdown. Every call into the engine runs
  * with the engine's loader as the thread's context loader. A call in a state that does not allow it is {@code ENG-5020}; a request or
  * a session on a suspended instance is {@code ENG-5023} ("suspended").
+ *
+ * <p>It is also the boundary for errors (specification 7.4 rule 3, 8.5 rule 7): an exception of the engine is {@code ENG-9000} and the
+ * instance runs on; a stack overflow fails that call only; an out-of-memory error, or any other error of the virtual machine, quarantines
+ * the instance ({@code ENG-5027}): it is FAILED, says why in its health, and refuses every later request until it is started again.
  */
 public final class EngineInstance implements AutoCloseable {
 
@@ -48,6 +52,7 @@ public final class EngineInstance implements AutoCloseable {
     private volatile LifecycleState state = LifecycleState.NEW;
     private volatile String failure;
     private volatile String reason;
+    private volatile boolean quarantined;
 
     public EngineInstance(String id, Engine engine, ClassLoader loader) {
         this.id = id;
@@ -62,6 +67,11 @@ public final class EngineInstance implements AutoCloseable {
     /** Why init failed, in the engine's words (null when it did not). */
     public String failure() {
         return failure;
+    }
+
+    /** True when an error of the virtual machine in a call quarantined the instance ({@code ENG-5027}); a new instance is the way back. */
+    public boolean quarantined() {
+        return quarantined;
     }
 
     /** Why the instance is suspended (the administrator's or the licence's words), null when it is not. */
@@ -168,17 +178,25 @@ public final class EngineInstance implements AutoCloseable {
 
     /**
      * The instance's health (specification 7.4): the engine's own verdict, corrected by the host where it contradicts the lifecycle
-     * state the host owns (the host's words are added, the engine's kept). An engine that throws is DEGRADED while running. Cheap; calls
-     * no I/O of its own; safe from any thread in any state.
+     * state the host owns (the host's words are added, the engine's kept). A suspended instance says the suspension's words, a failed or
+     * quarantined one its failure's, whatever the engine says. An engine that throws is DEGRADED while running. Cheap; calls no I/O of
+     * its own; safe from any thread in any state.
      */
     public Health health() {
         LifecycleState s = state;
         Instant now = Instant.now();
+        if (s == LifecycleState.SUSPENDED && reason != null || s == LifecycleState.FAILED && failure != null) {
+            return withState(Health.of(s, now), s);
+        }
         Health own;
         try {
             own = engine.health();
         } catch (RuntimeException | LinkageError e) {
             own = null;
+        } catch (VirtualMachineError e) {
+            contain(e);
+            own = null;
+            s = state;
         }
         if (own == null) {
             Health base = Health.of(s, now);
@@ -211,6 +229,9 @@ public final class EngineInstance implements AutoCloseable {
             return own == null ? EngineStats.empty(Instant.now()) : own;
         } catch (RuntimeException | LinkageError e) {
             return EngineStats.empty(Instant.now());
+        } catch (VirtualMachineError e) {
+            contain(e);
+            return EngineStats.empty(Instant.now());
         }
     }
 
@@ -229,6 +250,9 @@ public final class EngineInstance implements AutoCloseable {
         if (s == LifecycleState.SUSPENDED) {
             throw new EngineException("ENG-5023", Kind.REFUSED, id + " is suspended" + (reason == null ? "" : ": " + reason));
         }
+        if (s == LifecycleState.FAILED && quarantined) {
+            throw new EngineException("ENG-5027", Kind.UNAVAILABLE, id + " is quarantined: " + failure);
+        }
         throw new EngineException("ENG-5020", Kind.REFUSED, id + " is " + s + "; requests and sessions need a running instance");
     }
 
@@ -243,7 +267,11 @@ public final class EngineInstance implements AutoCloseable {
         }
     }
 
-    /** Runs {@code call} with the engine's loader as the context loader; an EngineException passes, anything else is {@code ENG-9000}. */
+    /**
+     * Runs {@code call} with the engine's loader as the context loader: the boundary for errors. An EngineException passes; any other
+     * exception, a linkage error and a stack overflow are {@code ENG-9000} for this call only; an out-of-memory error or another error of
+     * the virtual machine quarantines the instance and is {@code ENG-5027}.
+     */
     public <T> T within(Callable<T> call) throws EngineException {
         Thread t = Thread.currentThread();
         ClassLoader before = t.getContextClassLoader();
@@ -252,11 +280,32 @@ public final class EngineInstance implements AutoCloseable {
             return call.call();
         } catch (EngineException e) {
             throw e;
-        } catch (Exception | LinkageError e) {
+        } catch (Exception | LinkageError | StackOverflowError e) {
             throw new EngineException("ENG-9000", Kind.FAILED, id + " failed: " + e, Map.of(), e);
+        } catch (VirtualMachineError e) {
+            throw contain(e);
         } finally {
             t.setContextClassLoader(before);
         }
+    }
+
+    /**
+     * An error of the virtual machine met at the boundary. A stack overflow is the call's alone. Anything else (out of memory, an internal
+     * error) leaves the engine's state untrustworthy: the instance is quarantined, FAILED with the words, and refuses every later request.
+     * Its sessions are the host's to abandon (never to close: a call may still run on them).
+     */
+    private EngineException contain(VirtualMachineError e) {
+        if (e instanceof StackOverflowError) {
+            return new EngineException("ENG-9000", Kind.FAILED, id + " failed: " + e, Map.of(), e);
+        }
+        String words = (e instanceof OutOfMemoryError ? "out of memory" : "an error of the virtual machine (" + e.getClass().getSimpleName() + ")")
+                + " in a call: quarantined; start it again or restart the node";
+        if (state != LifecycleState.SHUTDOWN) {
+            failure = words;
+            quarantined = true;
+            state = LifecycleState.FAILED;
+        }
+        return new EngineException("ENG-5027", Kind.UNAVAILABLE, id + " is quarantined: " + words, Map.of(), e);
     }
 
     /** Any state to SHUTDOWN (sessions are the caller's to close first); harmless twice. */

@@ -743,6 +743,11 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
    the word "suspended" and, when given, the reason (an administrator's, a licence's or a version's). The engine is not asked.
 7. A host suspends for an administrator's request and when a licence or a version change makes the engine's `product` or version
    unavailable until it is renewed or replaced; it resumes when the cause is gone. A replaced version is a `shutdown` and a new instance.
+8. `com.ash.engine.EngineBase` (engine-api) implements this section, 7.4 and 7.5 once: the state and the rules of the table (a call out
+   of order is `ENG-5020` and changes nothing, also inside the engine), the meter, the descriptor read from the JAR's own file, a hook
+   that throws leaving the engine `FAILED` with its words, `health()` and `stats()`, and `requireServing()` (`ENG-5023` when suspended,
+   `ENG-5020` otherwise). An engine SHOULD extend it and write only its hooks (`onInit`, `onStart`, `onSuspend`, `onResume`,
+   `onShutdown`), its sessions and, when it can be impaired while running, `healthReasons()`.
 
 ### 7.2 Session
 
@@ -788,6 +793,11 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
 | `CANCELLED`, `TIMED_OUT` | `Control.check()` threw; the engine lets it pass |
 | `FAILED` | any other exception; its text goes to the host's log only |
 
+The host's call into the engine is the boundary for errors: any exception other than `EngineException`, a linkage error and a stack
+overflow fail that call only (`ENG-9000`); an out-of-memory error or another error of the virtual machine **quarantines** the instance
+(`ENG-5027`): it is `FAILED` with the words, every later request is refused with `ENG-5027`, its sessions are abandoned (never closed:
+a call may still run on them), and only a new instance (an administrator's start or a node restart) serves again.
+
 ### 7.4 Health
 
 Every engine implements `Health health()` (`com.ash.engine.Health`): a verdict `state`, `reasons` in words a person may read (never row
@@ -807,6 +817,16 @@ values), and `checkedAt` read from the context's clock.
    in any state and from any thread, also while a request runs, and returns within 50 ms. [K]
 3. The host owns the lifecycle state. When an engine's verdict contradicts it, the host reports the corrected verdict (`DEGRADED` while
    running, otherwise the state's own) and adds its words to the reasons; an engine whose `health()` throws is `DEGRADED` while running.
+   A suspended instance gives the suspension's words and a failed one its failure's. The host calls every `health()` apart from the
+   other engines' and bounds the call (rule 2's 50 ms): a call still unanswered at the next poll makes the engine `DEGRADED` with words
+   that begin "health check late".
+4. **One shape for every part.** `Health` is also the health of a connector, a module and a pack in a host. `State.severity()` orders
+   the verdicts explicitly (UP 0, DEGRADED 1, SUSPENDED 2, DOWN 3) and `State.worst` takes the more serious of two. Per-check detail is
+   the reasons: one line per failed check, each starting with the check's name. A part rolls up into what depends on it with
+   `Health.with(part, prefix)`: the worse state, the part's reasons after the parent's with the prefix; an UP part changes nothing; a
+   `SUSPENDED` part counts as `DEGRADED` (a suspension is an administrator's act on that part, never a failure of its parent). A part
+   whose only reason is `Health.livePaused(..)` (the words begin "live updates paused") shows `DEGRADED` on its own row and is skipped by
+   every roll-up, so a site without a broker is not degraded overall.
 
 ### 7.5 Stats
 
@@ -836,9 +856,11 @@ minutes), and the gauges and times below.
 ### 7.6 What the host does with them
 
 1. The host polls `health()` and `stats()` of every instance on its own schedule (`HealthBoard`), keeps the last answer of each, and
-   serves its health page, its metrics and its API from that memory; a page view never calls an engine.
-2. It aggregates: one entry per instance, the worst state overall (`DOWN` over `DEGRADED` over `SUSPENDED` over `UP`), and the host's own
-   counters of refused-before-engine requests beside the engine's.
+   serves its health page, its metrics and its API from that memory; a page view never calls an engine. It MUST poll each engine apart
+   from the others and bound each call (7.4 rule 3): one hanging check never delays the others' polls. At most one call per engine is
+   in flight; a late answer keeps the last verdict once, and a call still running at the next poll is `DEGRADED` ("health check late").
+2. It aggregates: one entry per instance, the roll-up of all of them (7.4 rule 4: `DOWN` over `DEGRADED`; a suspended engine reads
+   `DEGRADED` overall), and the host's own counters of refused-before-engine requests beside the engine's.
 3. A pack that binds an input or an output of an engine (section 10) depends on it: while that engine is `DOWN` or `SUSPENDED`, each
    dependent pack reports `DEGRADED` with the engine named in the reasons, and the engine's absence behaviour (10.3) applies.
 4. The same two methods are the obligation of every engine in the family, and the host's pack and connector health follows the same shape.
@@ -1170,7 +1192,7 @@ public final class EngineException extends Exception {
 |---|---|---|
 | `ENG-1001` | REFUSED | the descriptor is not valid (position and key in the words) |
 | `ENG-1002` | REFUSED | the JAR was built for another engine API major, or a newer minor, than this host provides (both versions and what to do in the words) |
-| `ENG-1003` | REFUSED | a registered engine class cannot be loaded, or `Engine.descriptor()` differs from the file |
+| `ENG-1003` | REFUSED | a registered engine class is not in the JAR, cannot be matched to its descriptor without running it, cannot be loaded, or `Engine.descriptor()` differs from the file (the last two found where the engine is first created, 17.4 rule 2) |
 | `ENG-1004` | REFUSED | a capability is listed without its interface, or the reverse |
 | `ENG-1005` | REFUSED | the JAR was built for a tools, Lake or Rachana version this host does not provide (the library and both versions in the words) |
 | `ENG-1006` | REFUSED | two JARs register one engine id (both files in the words) |
@@ -1207,6 +1229,7 @@ public final class EngineException extends Exception {
 | `ENG-5023` | REFUSED | the engine is suspended (the words say "suspended" and why) |
 | `ENG-5024` | REFUSED | a view read after its lease ended: the version was unloaded while the answer was computed; ask again (18.2) |
 | `ENG-5025` | UNAVAILABLE | the snapshot is being prepared: its session is opening (7.2 rule 5); details `snapshot`, `since`, `stage`, `retry-after-seconds` |
+| `ENG-5027` | UNAVAILABLE | the instance is quarantined: an error of the virtual machine (out of memory) in one of its calls (7.3); start it again |
 | `ENG-5030` | UNAVAILABLE | the engine is not installed on this server |
 | `ENG-5031` | UNAVAILABLE | the engine is off (who, when, why) |
 | `ENG-5032` | UNAVAILABLE | the engine is blocked (the start check that failed) |
@@ -1784,9 +1807,12 @@ security boundary: an engine loaded in process runs with the host's rights (17.6
 1. Engine JARs are the `.jar` files directly in the engine lib folder: `drishti.engine-lib.path`, default
    `<home>/lib/engines`, absolute or anchored to a named root. An engine JAR in another folder (the site's `lib/ext`) MUST NOT
    be loaded, and Health MUST say where it belongs.
-2. At start, for each JAR in name order, the host opens its loader, reads the providers of
-   `ServiceLoader.load(Engine.class, loader)` and the descriptors, applies 17.2 and 17.5, and registers each engine by id. It
-   then reads `config/engines/<id>.yaml` (section 9).
+2. At start, for each JAR in name order, the host reads `META-INF/services/com.ash.engine.Engine` and the descriptors **as
+   files**, applies 17.2 and 17.5, and registers each engine by id; it then reads `config/engines/<id>.yaml` (section 9).
+   Discovery loads no class of the JAR and so runs none of its code: a registered class is matched to the descriptor whose id its
+   class file names as a string constant (an engine names it for `Descriptors.of`), or, when one class and one descriptor are left,
+   to that one. The checks that need the class (`descriptor()` equals the file, `ENG-1003`; a capability and its interface,
+   `ENG-1004`) are made where the engine is first created, and a refused engine is `blocked` from then on with the words.
 3. An engine is in exactly one state, shown with its words:
 
    | State | When |

@@ -28,6 +28,8 @@ class public final record com.ash.engine.host.EngineFile
 class public final record com.ash.engine.host.Problem
 class public final record com.ash.engine.host.Provided
 class public static final class com.ash.engine.host.AnswerCache$Kept
+class public static final class com.ash.engine.host.EngineJar$Refused extends java.lang.ReflectiveOperationException
+class public static final class com.ash.engine.host.EngineJar$Registered
 class public static final enum com.ash.engine.host.EngineLib$State
 class public static final enum com.ash.engine.host.StartChecks$Trust
 class public static final record com.ash.engine.host.EngineFile$Access
@@ -40,7 +42,6 @@ class public static final record com.ash.engine.host.EngineFile$PortUse
 class public static final record com.ash.engine.host.EngineFile$SnapshotPolicy
 class public static final record com.ash.engine.host.EngineFile$Store
 class public static final record com.ash.engine.host.EngineFile$Trigger
-class public static final record com.ash.engine.host.EngineJar$Registered
 class public static final record com.ash.engine.host.EngineLib$Entry
 class public static final record com.ash.engine.host.EngineLib$JarLine
 class public static final record com.ash.engine.host.HealthBoard$Entry
@@ -220,6 +221,7 @@ com.ash.engine.host.EngineFile$Trigger :: public java.util.List<java.lang.String
 com.ash.engine.host.EngineFile$Trigger :: public java.util.List<java.lang.String> com.ash.engine.host.EngineFile$Trigger.inputs()
 com.ash.engine.host.EngineInstance :: public <T> T com.ash.engine.host.EngineInstance.request(java.util.concurrent.Callable<T>) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public <T> T com.ash.engine.host.EngineInstance.within(java.util.concurrent.Callable<T>) throws com.ash.engine.EngineException
+com.ash.engine.host.EngineInstance :: public boolean com.ash.engine.host.EngineInstance.quarantined()
 com.ash.engine.host.EngineInstance :: public com.ash.engine.Engine com.ash.engine.host.EngineInstance.engine()
 com.ash.engine.host.EngineInstance :: public com.ash.engine.EngineStats com.ash.engine.host.EngineInstance.stats()
 com.ash.engine.host.EngineInstance :: public com.ash.engine.Health com.ash.engine.host.EngineInstance.health()
@@ -251,15 +253,15 @@ com.ash.engine.host.EngineJar :: public static com.ash.engine.host.EngineJar com
 com.ash.engine.host.EngineJar :: public static final java.lang.String com.ash.engine.host.EngineJar.SERVICES
 com.ash.engine.host.EngineJar :: public static java.util.List<com.ash.engine.host.Problem> com.ash.engine.host.EngineJar.compatibility(java.lang.String,com.ash.engine.Descriptor,com.ash.engine.host.Provided)
 com.ash.engine.host.EngineJar :: public void com.ash.engine.host.EngineJar.close()
+com.ash.engine.host.EngineJar$Refused :: public com.ash.engine.host.Problem com.ash.engine.host.EngineJar$Refused.problem()
+com.ash.engine.host.EngineJar$Refused :: public java.lang.String com.ash.engine.host.EngineJar$Refused.code()
 com.ash.engine.host.EngineJar$Registered :: public boolean com.ash.engine.host.EngineJar$Registered.ok()
 com.ash.engine.host.EngineJar$Registered :: public com.ash.engine.Descriptor com.ash.engine.host.EngineJar$Registered.descriptor()
-com.ash.engine.host.EngineJar$Registered :: public com.ash.engine.host.EngineJar$Registered(java.lang.String,java.lang.String,java.lang.String,java.lang.Class<? extends com.ash.engine.Engine>,com.ash.engine.Descriptor,java.util.List<com.ash.engine.host.Problem>)
-com.ash.engine.host.EngineJar$Registered :: public final boolean com.ash.engine.host.EngineJar$Registered.equals(java.lang.Object)
-com.ash.engine.host.EngineJar$Registered :: public final int com.ash.engine.host.EngineJar$Registered.hashCode()
-com.ash.engine.host.EngineJar$Registered :: public final java.lang.String com.ash.engine.host.EngineJar$Registered.toString()
 com.ash.engine.host.EngineJar$Registered :: public java.lang.Class<? extends com.ash.engine.Engine> com.ash.engine.host.EngineJar$Registered.type()
+com.ash.engine.host.EngineJar$Registered :: public java.lang.String com.ash.engine.host.EngineJar$Registered.className()
 com.ash.engine.host.EngineJar$Registered :: public java.lang.String com.ash.engine.host.EngineJar$Registered.id()
 com.ash.engine.host.EngineJar$Registered :: public java.lang.String com.ash.engine.host.EngineJar$Registered.publisher()
+com.ash.engine.host.EngineJar$Registered :: public java.lang.String com.ash.engine.host.EngineJar$Registered.toString()
 com.ash.engine.host.EngineJar$Registered :: public java.lang.String com.ash.engine.host.EngineJar$Registered.version()
 com.ash.engine.host.EngineJar$Registered :: public java.util.List<com.ash.engine.host.Problem> com.ash.engine.host.EngineJar$Registered.problems()
 com.ash.engine.host.EngineJarLoader :: protected java.lang.Class<?> com.ash.engine.host.EngineJarLoader.loadClass(java.lang.String,boolean) throws java.lang.ClassNotFoundException
@@ -305,7 +307,11 @@ com.ash.engine.host.EngineLib$State :: public static final com.ash.engine.host.E
 com.ash.engine.host.EngineTemplate :: public static java.lang.String com.ash.engine.host.EngineTemplate.of(com.ash.engine.Descriptor)
 com.ash.engine.host.HealthBoard :: public com.ash.engine.host.HealthBoard$Report com.ash.engine.host.HealthBoard.report()
 com.ash.engine.host.HealthBoard :: public com.ash.engine.host.HealthBoard()
+com.ash.engine.host.HealthBoard :: public com.ash.engine.host.HealthBoard(java.time.Duration)
+com.ash.engine.host.HealthBoard :: public com.ash.engine.host.HealthBoard(java.time.Duration,java.util.concurrent.Executor)
 com.ash.engine.host.HealthBoard :: public java.util.concurrent.ScheduledFuture<?> com.ash.engine.host.HealthBoard.every(java.util.concurrent.ScheduledExecutorService,long,java.util.concurrent.TimeUnit)
+com.ash.engine.host.HealthBoard :: public static final java.lang.String com.ash.engine.host.HealthBoard.LATE
+com.ash.engine.host.HealthBoard :: public static final java.time.Duration com.ash.engine.host.HealthBoard.BOUND
 com.ash.engine.host.HealthBoard :: public void com.ash.engine.host.HealthBoard.pack(java.lang.String,java.util.List<java.lang.String>)
 com.ash.engine.host.HealthBoard :: public void com.ash.engine.host.HealthBoard.pollAll()
 com.ash.engine.host.HealthBoard :: public void com.ash.engine.host.HealthBoard.register(java.lang.String,com.ash.engine.host.EngineInstance)
