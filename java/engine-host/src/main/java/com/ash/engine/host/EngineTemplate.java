@@ -45,11 +45,13 @@ public final class EngineTemplate {
             d.options().forEach((n, t) -> b.append("        ").append(n).append(": ").append(t.defaultValue() == null ? "" : t.defaultValue())
                     .append("   # ").append(t.label() != null ? t.label() : "").append(t.help() != null ? ". " + t.help() : "").append("\n"));
         }
+        b.append("      # snapshot: { hot: 10, pinned: { date: [latest, previous] } }   # the newest and previous dates stay; the bytes decide below hot\n");
         b.append("      triggers:\n        - { on: request }\n");
         b.append("      outputs:\n");
         d.outputs().forEach((n, o) -> b.append("        ").append(n).append(": { serve: [ protocol ] }   # ").append(o.title()).append("\n"));
         b.append("      access: { opens: [ ], visibility: <a host rule> }   # isolation: per-viewer unless a certificate allows shared\n");
-        b.append("      limits: { request-seconds: 30 }   # start-timeout: 60 (seconds each create, init and start may take; late: failed in words)\n");
+        b.append("      limits: { request-seconds: 30 }   # start-timeout: 60 (seconds each create, init and start may take; late: failed in words);"
+                + " memory-share: 0.05 (a floor, a fraction of the heap; borrows beyond it while the engines pool has room)\n");
         return b.toString();
     }
 }

@@ -38,7 +38,7 @@ class BudgetYieldTest {
         EngineInstance inst = new EngineInstance("weighed", e, BudgetYieldTest.class.getClassLoader());
         inst.boot(null);
         Sessions s = new Sessions(inst, hot, Sessions.DEFAULT_VIEWERS, k -> null, k -> { });
-        e.budget.yielding(s);
+        e.budget.yielding(s.asYield());
         return s;
     }
 
@@ -60,7 +60,7 @@ class BudgetYieldTest {
             assertThat(e.budget.used()).isEqualTo(300);
             assertThat(e.budget.refusals()).isZero();
             assertThat(e.budget.yields()).isEqualTo(1);
-            assertThat(e.budget.lastYield()).contains("closed 1 warm session");
+            assertThat(e.budget.lastYield()).contains("closed warm sessions worth");
         }
     }
 

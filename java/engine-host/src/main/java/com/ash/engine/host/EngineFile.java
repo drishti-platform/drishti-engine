@@ -44,8 +44,23 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
      */
     public record SnapshotPolicy(int hot, String idleClose, Map<String, Object> pinned, int viewers) {
 
+        /** The words {@code snapshot.pinned.<dimension>} may list: the newest value and the one before it. */
+        public static final List<String> PINNED_WORDS = List.of("latest", "previous");
+
         public SnapshotPolicy(int hot, String idleClose, Map<String, Object> pinned) {
             this(hot, idleClose, pinned, Sessions.DEFAULT_VIEWERS);
+        }
+
+        /**
+         * The pinned values of {@code dimension} ({@code snapshot.pinned: { date: [latest, previous] }}, design section 4): the host
+         * resolves them to snapshots ({@link Sessions#pin}) at start and whenever the newest moves. Empty when none.
+         */
+        public List<String> pinnedOf(String dimension) {
+            Object v = pinned == null ? null : pinned.get(dimension);
+            if (!(v instanceof List<?> l)) {
+                return List.of();
+            }
+            return l.stream().map(String::valueOf).toList();
         }
     }
 
@@ -113,10 +128,12 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
 
     /**
      * Limits the host enforces; 0 means the host's default. {@code startTimeoutSeconds}: the bound of each lifecycle call (create, init,
-     * start; suspend, resume, shutdown) on the engine's own thread (review D2; 0: {@link #START_TIMEOUT_SECONDS}).
+     * start; suspend, resume, shutdown) on the engine's own thread (review D2; 0: {@link #START_TIMEOUT_SECONDS}). {@code memoryShare}:
+     * the engine's slice as a fraction of the heap, a floor with a loan from the engines pool (design section 4, owner O2; 0: none);
+     * with it {@code memoryMb} is a ceiling, alone it is the slice (an i9a site's file).
      */
     public record Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent,
-            int openWaitSeconds, int startTimeoutSeconds) {
+            int openWaitSeconds, int startTimeoutSeconds, double memoryShare) {
 
         /** The most an interactive request waits for a session that is opening before ENG-5025 "preparing" (7.2 rule 5). */
         public static final int OPEN_WAIT_SECONDS = 2;
@@ -131,6 +148,11 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
         public Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent,
                 int openWaitSeconds) {
             this(memoryMb, threads, requestSeconds, diskGb, refusalTtlSeconds, concurrent, openWaitSeconds, START_TIMEOUT_SECONDS);
+        }
+
+        public Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent,
+                int openWaitSeconds, int startTimeoutSeconds) {
+            this(memoryMb, threads, requestSeconds, diskGb, refusalTtlSeconds, concurrent, openWaitSeconds, startTimeoutSeconds, 0);
         }
 
         /** The bound of each lifecycle call ({@code limits.start-timeout}). */
@@ -187,8 +209,16 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
         if (m.get("snapshot") != null) {
             Map<String, Object> s = map(id, "snapshot", m.get("snapshot"));
             keys(id, "snapshot", s, Set.of("hot", "idle-close", "pinned", "viewers"));
+            Map<String, Object> pins = s.get("pinned") == null ? Map.of() : map(id, "snapshot.pinned", s.get("pinned"));
+            for (Map.Entry<String, Object> p : pins.entrySet()) {
+                for (String w : texts(id, "snapshot.pinned." + p.getKey(), p.getValue())) {
+                    if (!SnapshotPolicy.PINNED_WORDS.contains(w)) {
+                        throw bad(id, "snapshot.pinned." + p.getKey(), "a list of latest and previous, not " + w);
+                    }
+                }
+            }
             snap = new SnapshotPolicy(s.get("hot") == null ? 5 : (int) whole(id, "snapshot.hot", s.get("hot"), 1), text(id, "snapshot.idle-close", s.get("idle-close")),
-                    s.get("pinned") == null ? Map.of() : map(id, "snapshot.pinned", s.get("pinned")),
+                    pins,
                     s.get("viewers") == null ? Sessions.DEFAULT_VIEWERS : (int) whole(id, "snapshot.viewers", s.get("viewers"), 1));
         }
         Map<String, Binding> inputs = new LinkedHashMap<>();
@@ -306,7 +336,7 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
         if (m.get("limits") != null) {
             Map<String, Object> l = map(id, "limits", m.get("limits"));
             keys(id, "limits", l, Set.of("memory-mb", "threads", "request-seconds", "concurrent", "disk-gb", "refusal-ttl-seconds",
-                    "open-wait-seconds", "start-timeout"));
+                    "open-wait-seconds", "start-timeout", "memory-share"));
             Map<String, Integer> conc = new TreeMap<>();
             if (l.get("concurrent") != null) {
                 for (Map.Entry<String, Object> e : map(id, "limits.concurrent", l.get("concurrent")).entrySet()) {
@@ -320,7 +350,8 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
                     (int) whole(id, "limits.request-seconds", l.getOrDefault("request-seconds", 30L), 1), (int) whole(id, "limits.disk-gb", l.getOrDefault("disk-gb", 0L), 0),
                     (int) whole(id, "limits.refusal-ttl-seconds", l.getOrDefault("refusal-ttl-seconds", 0L), 0), Collections.unmodifiableMap(conc),
                     (int) whole(id, "limits.open-wait-seconds", l.getOrDefault("open-wait-seconds", (long) Limits.OPEN_WAIT_SECONDS), 0),
-                    seconds(id, "limits.start-timeout", l.get("start-timeout"), Limits.START_TIMEOUT_SECONDS));
+                    seconds(id, "limits.start-timeout", l.get("start-timeout"), Limits.START_TIMEOUT_SECONDS),
+                    share(id, "limits.memory-share", l.get("memory-share")));
         }
         return new EngineFile(id, enabled(id, m.get("enabled")), m.get("changed") == null ? Map.of() : map(id, "changed", m.get("changed")), pin, snap,
                 Collections.unmodifiableMap(inputs), m.get("options") == null ? Map.of() : map(id, "options", m.get("options")), List.copyOf(triggers),
@@ -442,6 +473,18 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
             throw bad(id, w, "true or false");
         }
         return b;
+    }
+
+    /** A fraction of the heap in (0, 1]; 0 when absent. */
+    private static double share(String id, String w, Object v) throws EngineException {
+        if (v == null) {
+            return 0;
+        }
+        double d = v instanceof Double dd ? dd : v instanceof Long ll ? ll : -1;
+        if (!(d > 0 && d <= 1)) {
+            throw bad(id, w, "a fraction of the heap above 0 and at most 1 (0.10 for a tenth)");
+        }
+        return d;
     }
 
     /** Whole seconds, 1 or more: a number ({@code 90}) or a duration ({@code 90s}, {@code 2m}); {@code dflt} when absent. */

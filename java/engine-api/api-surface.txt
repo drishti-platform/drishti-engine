@@ -695,6 +695,7 @@ com.ash.engine.Session :: public abstract com.ash.engine.Answer com.ash.engine.S
 com.ash.engine.Session :: public abstract com.ash.engine.Snapshot com.ash.engine.Session.snapshot()
 com.ash.engine.Session :: public abstract long com.ash.engine.Session.memoryBytes()
 com.ash.engine.Session :: public abstract void com.ash.engine.Session.close()
+com.ash.engine.Session :: public default long com.ash.engine.Session.trim(long)
 com.ash.engine.Shard :: public com.ash.engine.Filter com.ash.engine.Shard.rows()
 com.ash.engine.Shard :: public com.ash.engine.Shard(java.lang.String,com.ash.engine.Filter)
 com.ash.engine.Shard :: public final boolean com.ash.engine.Shard.equals(java.lang.Object)

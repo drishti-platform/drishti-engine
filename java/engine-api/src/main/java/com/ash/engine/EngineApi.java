@@ -21,8 +21,9 @@ public final class EngineApi {
     /**
      * {@code major.minor}, or {@code major.minor.patch} below 1.0, where the minor counts as the major and the patch as the minor (section
      * 17.5). 0.1.1 adds {@code EngineBase}, {@code Health}'s roll-up, {@link Columns}, {@code length} and the views of {@link VectorViews},
-     * and the worker seam ({@link EngineContext#workers()}, {@link Workers}, {@link Worker}, {@link WorkerSpec}) to 0.1; an engine that uses
-     * none of them may keep {@code api: "0.1"} and runs on both hosts. 0.2 removes {@link Batch} and {@link VectorSink}.
+     * the worker seam ({@link EngineContext#workers()}, {@link Workers}, {@link Worker}, {@link WorkerSpec}) and {@link Session#trim} to
+     * 0.1; an engine that uses none of them may keep {@code api: "0.1"} and runs on both hosts. 0.2 removes {@link Batch} and
+     * {@link VectorSink}.
      */
     public static final String VERSION = "0.1.1";
 

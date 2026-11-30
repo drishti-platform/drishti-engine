@@ -47,6 +47,12 @@ import java.util.function.Function;
  *   <li><b>Abandoned</b> (a switch-off, a quarantine: {@link #abandon}): no new lease; a session no call holds closes at once; a session a
  *       call holds (or one still opening) is abandoned: it closes when its last call ends (or its open ends), never under the call, so the
  *       images it leases stay mapped (pinned) until then (review D1, owner Q1). {@link #drain} waits a bounded time for the calls first.</li>
+ *   <li><b>By bytes</b> (design section 4, owner O5): the shared sessions of the {@link #pin pinned} snapshots (the newest and previous
+ *       dates, set by the host and moved when the newest date moves) stay while any other session exists; every other session is warm:
+ *       kept while there is room, least recently used first out. {@code hot} and {@code viewers} stay upper limits; below them the bytes
+ *       decide: the open sessions weigh at most the {@link #target}, and a reservation that does not fit asks this pool for room
+ *       ({@link #asYield}: warm sessions, then {@code Session.trim}, then pinned ones, previous before newest). A session a call
+ *       holds is never closed.</li>
  * </ul>
  */
 public final class Sessions implements AutoCloseable {
@@ -83,6 +89,8 @@ public final class Sessions implements AutoCloseable {
     private final List<Entry> retiring = new ArrayList<>();
     private boolean shut;
     private volatile java.util.function.Consumer<Session> onClose = s -> { };
+    private volatile List<Snapshot> pinned = List.of();
+    private volatile long target;
 
     private static final class Entry {
         final Key key;
@@ -492,24 +500,204 @@ public final class Sessions implements AutoCloseable {
                 bySnapshot.put(e.key.snapshot(), of);                     // re-inserted: its position is its most recent key's
             }
             int over = bySnapshot.size() - hot;
-            for (List<Entry> of : bySnapshot.values()) {
-                if (over > 0) {
-                    if (of.stream().allMatch(Sessions::closable)) {     // a snapshot leaves whole, or not at all while a call holds it
-                        of.forEach(e -> remove(e, close));
+            for (int pass = 0; pass < 2 && over > 0; pass++) {          // warm snapshots first; hot bounds pinned ones too, from above
+                for (Snapshot snap : new ArrayList<>(bySnapshot.keySet())) {
+                    List<Entry> of = bySnapshot.get(snap);
+                    if (over > 0 && (pass == 1 || of.stream().noneMatch(this::pinned)) && of.stream().allMatch(Sessions::closable)) {
+                        of.forEach(e -> remove(e, close));              // a snapshot leaves whole, or not at all while a call holds it
+                        bySnapshot.remove(snap);
                         over--;
                     }
-                    continue;
                 }
+            }
+            for (List<Entry> of : bySnapshot.values()) {
                 int extra = of.size() - viewers;                        // within a hot snapshot: its least recently used viewers beyond the bound
                 for (int i = 0; i < of.size() && extra > 0; i++) {
-                    if (closable(of.get(i))) {
+                    if (!pinned(of.get(i)) && closable(of.get(i))) {
                         remove(of.get(i), close);
                         extra--;
                     }
                 }
             }
+            long t = target;
+            if (t > 0) {                                                // below the bounds the bytes decide: warm ones out, least recent first
+                long total = 0;
+                for (Entry e : open.values()) {
+                    total += weight(e);
+                }
+                for (Entry e : new ArrayList<>(open.values())) {
+                    if (total <= t) {
+                        break;
+                    }
+                    if (!pinned(e) && closable(e)) {
+                        total -= weight(e);
+                        remove(e, close);
+                    }
+                }
+            }
         }
         close.forEach(this::quietClose);
+    }
+
+    /** True when {@code e} is the shared session of a pinned snapshot (a viewer's session of a pinned date is warm). */
+    private boolean pinned(Entry e) {
+        return e.key.signature() == null && pinned.contains(e.key.snapshot());
+    }
+
+    /** A session's weight: {@code Session.memoryBytes()} of it and of its successor (heap; mapped bytes are the host's RAM column). */
+    private static long weight(Entry e) {
+        long n = 0;
+        Session s = e.session;
+        if (s != null) {
+            n += s.memoryBytes();
+        }
+        if (e.successor != null && e.successor.session != null) {
+            n += e.successor.session.memoryBytes();
+        }
+        return n;
+    }
+
+    /**
+     * The pinned snapshots, newest first (the host's {@code snapshot.pinned}: the newest and previous dates), set at start and whenever
+     * the newest date moves; a snapshot that leaves the list is warm from then on. Their shared sessions stay while any warm one exists.
+     */
+    public void pin(List<Snapshot> newestFirst) {
+        pinned = List.copyOf(newestFirst == null ? List.of() : newestFirst);
+        evict();
+    }
+
+    /** The pinned snapshots, newest first. */
+    public List<Snapshot> pinned() {
+        return pinned;
+    }
+
+    /** The most the open sessions may weigh (0: no byte target; {@code hot} and {@code viewers} alone bound them). */
+    public void target(long bytes) {
+        target = Math.max(0, bytes);
+        evict();
+    }
+
+    public long target() {
+        return target;
+    }
+
+    /** This pool as the budget's {@link Budget.Yield} ({@code budget.yielding(sessions.asYield())}): the host wires them at start. */
+    public Budget.Yield asYield() {
+        return new Budget.Yield() {
+            @Override
+            public long yieldWarm(long bytes) {
+                return Sessions.this.yieldWarm(bytes);
+            }
+
+            @Override
+            public long trim(long bytes) {
+                return Sessions.this.trim(bytes);
+            }
+
+            @Override
+            public long yieldPinned(long bytes) {
+                return Sessions.this.yieldPinned(bytes);
+            }
+
+            @Override
+            public String held() {
+                return Sessions.this.held();
+            }
+        };
+    }
+
+    /** (1) Closes warm sessions no call holds, least recently used first, until about {@code bytes} are released (their weights). */
+    public long yieldWarm(long bytes) {
+        List<Entry> close = new ArrayList<>();
+        long freed = 0;
+        synchronized (this) {
+            for (Entry e : new ArrayList<>(open.values())) {
+                if (freed >= bytes) {
+                    break;
+                }
+                if (!pinned(e) && closable(e)) {
+                    freed += weight(e);
+                    remove(e, close);
+                }
+            }
+        }
+        close.forEach(this::quietClose);
+        return freed;
+    }
+
+    /**
+     * (2) Asks the ready sessions for their warm state ({@code Session.trim}), warm ones least recently used first, then pinned ones,
+     * previous before newest, until about {@code bytes} are released. Runs outside the pool's lock, beside the calls (a running ask keeps
+     * what it reads); an engine that throws gives nothing.
+     */
+    public long trim(long bytes) {
+        List<Session> order = new ArrayList<>();
+        List<Entry> pins = new ArrayList<>();
+        synchronized (this) {
+            for (Entry e : open.values()) {
+                if (e.ready()) {
+                    if (pinned(e)) {
+                        pins.add(e);
+                    } else {
+                        order.add(e.session);
+                    }
+                }
+            }
+        }
+        pins.sort(java.util.Comparator.comparingInt((Entry e) -> pinned.indexOf(e.key.snapshot())).reversed());
+        pins.forEach(e -> order.add(e.session));
+        long freed = 0;
+        for (Session s : order) {
+            if (freed >= bytes) {
+                break;
+            }
+            long ask = bytes - freed;
+            try {
+                Long gave = instance.within(() -> s.trim(ask));
+                freed += gave == null ? 0 : Math.max(0, gave);
+            } catch (EngineException e) {
+                // a session that cannot trim gives nothing; the next is asked
+            }
+        }
+        return freed;
+    }
+
+    /** (4) Closes pinned sessions no call holds, previous before newest, until about {@code bytes} are released. */
+    public long yieldPinned(long bytes) {
+        List<Entry> close = new ArrayList<>();
+        long freed = 0;
+        synchronized (this) {
+            List<Entry> pins = new ArrayList<>();
+            for (Entry e : open.values()) {
+                if (pinned(e) && closable(e)) {
+                    pins.add(e);
+                }
+            }
+            pins.sort(java.util.Comparator.comparingInt((Entry e) -> pinned.indexOf(e.key.snapshot())).reversed());
+            for (Entry e : pins) {
+                if (freed >= bytes) {
+                    break;
+                }
+                freed += weight(e);
+                remove(e, close);
+            }
+        }
+        close.forEach(this::quietClose);
+        return freed;
+    }
+
+    /** What running calls hold now, in words: each snapshot and its calls ("held by running calls: date=2026-01-13 (2 calls)"). */
+    public synchronized String held() {
+        List<String> h = new ArrayList<>();
+        List<Entry> all = new ArrayList<>(open.values());
+        all.addAll(retiring);
+        for (Entry e : all) {
+            if (e.ready() && e.inUse > 0) {
+                h.add(e.key.snapshot().text() + (e.key.signature() == null ? "" : " (a viewer's)") + " (" + e.inUse
+                        + (e.inUse == 1 ? " call)" : " calls)"));
+            }
+        }
+        return h.isEmpty() ? "" : "held by running calls: " + String.join(", ", h);
     }
 
     private static boolean closable(Entry e) {

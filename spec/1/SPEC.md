@@ -324,6 +324,9 @@ public interface Session extends AutoCloseable {
     /** Thread-safe: called for many requests at once. Never returns null. */
     Answer ask(Request request, Control control) throws EngineException;
 
+    /** API 0.1.1: give back up to about this much warm heap state (rebuilt or mapped at the next ask); answers what was released. */
+    default long trim(long bytes) { return 0; }
+
     /** Idempotent. After it, memoryBytes() is 0 and no thread of the host's executor still runs this session's work. */
     @Override void close();
 }
@@ -828,8 +831,18 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
    named through `Control.progress` while opening, and a retry time (HTTP 503 with `Retry-After`). The open goes on; the
    next request finds it opening or ready. A host's own preparation (a `prepare` ask, class EVENT) waits for the open.
 6. Session state an engine derives from its inputs (books, measures, a viewer's row selection) is allowed: it is counted in
-   `memoryBytes`, has no eviction of its own and is released at `close` (8.6 rule 5). Anything meant to outlive the session is
-   an answer (the host's cache) or a kept image (18 rule 8).
+   `memoryBytes` and released at `close` (8.6 rule 5). Its warm part (state the session rebuilds or maps again at the next ask that
+   needs it, never what the session was opened for) is given back by `trim(bytes)` when the host is short of memory: called outside
+   every lock of the host, concurrently with asks (a running ask keeps what it reads); it answers the bytes released and
+   `memoryBytes` falls by as much (API 0.1.1; the default gives nothing). Anything meant to outlive the session is an answer (the
+   host's cache) or a kept image (18 rule 8).
+7. State by bytes (a host's policy, [host]). The shared sessions of the pinned snapshots (`snapshot.pinned`, 9.1: the newest and the
+   previous date, moved when the newest moves) stay while any other session exists; every other session is warm, kept while there is
+   room, least recently used first out. `snapshot.hot` and `snapshot.viewers` are upper limits; below them the bytes decide. A
+   reservation that does not fit asks for room before it refuses, outside every lock, at most twice: the engine's warm sessions no
+   call holds, then `trim` on its other sessions, then what other engines borrowed over their floor (8.5 rule 6), then its pinned
+   sessions no call holds (previous before newest); then `ENG-5002`, whose words say what was given back and what running calls
+   hold. A session a call holds is never closed; a refusal is not a quarantine.
 
 ### 7.3 Request
 
@@ -984,6 +997,10 @@ carries or is given.
 4. A request MUST stop within the declared `cancel-latency` (default 1 s) of cancellation or deadline. [K]
 5. Files under `workDir()` are the engine's to manage; a host MAY delete the folder when the engine is closed, and an engine
    MUST start correctly from an empty one.
+6. A host MAY give each engine a slice of one engines pool (`limits.memory-share`, 9.1) as a **floor**: the engine's own; beyond it
+   the engine borrows while the pool as a whole has room, up to `limits.memory-mb` when both are named (a ceiling), and gives back
+   what it borrowed first (7.2 rule 7). Shares that sum over the pool are scaled down in proportion and said; only explicit
+   `memory-mb` slices that sum over the pool turn engines off (`ENG-1016`, with the sum). [host]
 
 ### 8.6 Visibility and isolation
 
@@ -1048,7 +1065,7 @@ Normative for Drishti; another host MAY use the same schema.
 | `engine.sha384` | | a pin of the JAR; a mismatch refuses the start (`ENG-1011`). Required under trust `pinned` |
 | `engine.run` | | `in-process` (default) or `process` |
 | `engine.allow-uncertified` | | **DELETED** (draft 2): a certificate is required only under trust `pinned` (17.6) |
-| `snapshot` | | `hot` (snapshots kept open: business dates, every viewer's session of each), `viewers` (sessions kept per snapshot, one per visibility signature, least recently used leaving first; default 8), `pinned`, `idle-close` |
+| `snapshot` | | `hot` (snapshots kept open: business dates, every viewer's session of each; an upper limit, the bytes decide below it, 7.2 rule 7), `viewers` (sessions kept per snapshot, one per visibility signature, least recently used leaving first; default 8), `pinned` (`{ <dimension>: [latest, previous] }`: the shared sessions of those snapshots stay while any warm one exists), `idle-close` |
 | `inputs.<name>` | | binding left open by contracts (10.2): `kinds: [..]` or `table: <lake table>`; `columns: { <contract column>: <table column> }`; `where:` one Rachana-EL expression over a row (`@.`), hermetic; `as-of: date` (the default: the snapshot date's rows) or `on-or-before` (each record's latest version on or before the date: a reference kind loaded once, not every day); `field: <list field>` (the input's rows are the items of each record's list-of-records field, the record's own columns beside them) |
 | `options` | | the engine's options; checked against the descriptor |
 | `triggers` | | list (9.3); default `[ { on: request } ]`; a trigger's `ask` is one named ask or a list of them, run in order |
@@ -1056,7 +1073,7 @@ Normative for Drishti; another host MAY use the same schema.
 | `outputs.<name>` | | `enabled`, `serve: [protocol, flight]`, `live: true`, `store: { lake, table, mode }`, `access` |
 | `uses.<port>` | | `{ engine, output }` |
 | `access` | yes | `opens: [..]`, `visibility: <host rule>`, `isolation`: `per-viewer` or `shared` (8.6 rule 7). Default: `shared` when a certificate beside the JAR lists the `filter-equivalence` and `interleaving` laws, else `per-viewer`; `shared` without that certificate refuses the start |
-| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5), `start-timeout` (seconds or a duration such as `2m`, default 60: the bound of each lifecycle call, 7.1 rule 9) |
+| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5), `start-timeout` (seconds or a duration such as `2m`, default 60: the bound of each lifecycle call, 7.1 rule 9), `memory-share` (a fraction of the heap in (0, 1]: the engine's floor in the engines pool, 8.5 rule 6; with it `memory-mb` is a ceiling, alone `memory-mb` is the slice) |
 | `placement` | | `roles`, `nodes`, `shards: { count }` |
 
 ### 9.2 JSON Schema (the value of `drishti.engines.<id>`)
@@ -1076,7 +1093,8 @@ Normative for Drishti; another host MAY use the same schema.
       "sha384": { "type": "string", "pattern": "^[0-9a-f]{96}$" },
       "run": { "enum": ["in-process", "process"] } } },
     "snapshot": { "type": "object", "additionalProperties": false, "properties": {
-      "hot": { "type": "integer", "minimum": 1 }, "viewers": { "type": "integer", "minimum": 1 }, "idle-close": { "type": "string" }, "pinned": { "type": "object" } } },
+      "hot": { "type": "integer", "minimum": 1 }, "viewers": { "type": "integer", "minimum": 1 }, "idle-close": { "type": "string" },
+      "pinned": { "type": "object", "additionalProperties": { "type": "array", "items": { "enum": ["latest", "previous"] } } } } },
     "inputs": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": false, "properties": {
       "kinds": { "type": "array", "items": { "type": "string" } }, "table": { "type": "string" },
       "columns": { "type": "object", "additionalProperties": { "type": "string" } },
@@ -1109,6 +1127,7 @@ Normative for Drishti; another host MAY use the same schema.
       "request-seconds": { "type": "integer", "minimum": 1 }, "disk-gb": { "type": "integer", "minimum": 0 },
       "refusal-ttl-seconds": { "type": "integer", "minimum": 0 }, "open-wait-seconds": { "type": "integer", "minimum": 0 },
       "start-timeout": { "oneOf": [ { "type": "integer", "minimum": 1 }, { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" } ] },
+      "memory-share": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
       "concurrent": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } } } },
     "placement": { "type": "object" }
   }
