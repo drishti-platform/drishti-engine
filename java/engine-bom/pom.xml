@@ -18,7 +18,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.ash.engine</groupId>
   <artifactId>engine-bom</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.1.0</version>
   <packaging>pom</packaging>
   <name>Drishti Engine: the bill of materials (one version for every module)</name>
   <description>Import it in an engine's or a host's dependencyManagement (scope import) and name the modules without versions.</description>
