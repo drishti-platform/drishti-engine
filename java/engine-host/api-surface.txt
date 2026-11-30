@@ -19,6 +19,7 @@ class public final class com.ash.engine.host.HostContext implements com.ash.engi
 class public final class com.ash.engine.host.HostControl implements com.ash.engine.Control
 class public final class com.ash.engine.host.ImageFile
 class public final class com.ash.engine.host.KeptImages implements com.ash.engine.Kept implements java.lang.AutoCloseable
+class public final class com.ash.engine.host.Lifecycles implements java.lang.AutoCloseable
 class public final class com.ash.engine.host.Params
 class public final class com.ash.engine.host.Platform
 class public final class com.ash.engine.host.Sessions implements java.lang.AutoCloseable
@@ -37,6 +38,7 @@ class public static final class com.ash.engine.host.AnswerCache$Kept
 class public static final class com.ash.engine.host.EngineJar$Refused extends java.lang.ReflectiveOperationException
 class public static final class com.ash.engine.host.EngineJar$Registered
 class public static final class com.ash.engine.host.ImageFile$Mapped
+class public static final enum com.ash.engine.host.EngineInstance$Phase
 class public static final enum com.ash.engine.host.EngineLib$State
 class public static final enum com.ash.engine.host.StartChecks$Trust
 class public static final enum com.ash.engine.host.process.Supervisor$Os
@@ -151,6 +153,7 @@ com.ash.engine.host.EngineFile$Binding :: public java.util.Map<java.lang.String,
 com.ash.engine.host.EngineFile$Binding :: public static final java.util.List<java.lang.String> com.ash.engine.host.EngineFile$Binding.AS_OF
 com.ash.engine.host.EngineFile$Limits :: public com.ash.engine.host.EngineFile$Limits(long,int,int,int,int,java.util.Map<java.lang.String, java.lang.Integer>)
 com.ash.engine.host.EngineFile$Limits :: public com.ash.engine.host.EngineFile$Limits(long,int,int,int,int,java.util.Map<java.lang.String, java.lang.Integer>,int)
+com.ash.engine.host.EngineFile$Limits :: public com.ash.engine.host.EngineFile$Limits(long,int,int,int,int,java.util.Map<java.lang.String, java.lang.Integer>,int,int)
 com.ash.engine.host.EngineFile$Limits :: public final boolean com.ash.engine.host.EngineFile$Limits.equals(java.lang.Object)
 com.ash.engine.host.EngineFile$Limits :: public final int com.ash.engine.host.EngineFile$Limits.hashCode()
 com.ash.engine.host.EngineFile$Limits :: public final java.lang.String com.ash.engine.host.EngineFile$Limits.toString()
@@ -158,10 +161,13 @@ com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFi
 com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFile$Limits.openWaitSeconds()
 com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFile$Limits.refusalTtlSeconds()
 com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFile$Limits.requestSeconds()
+com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFile$Limits.startTimeoutSeconds()
 com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFile$Limits.threads()
+com.ash.engine.host.EngineFile$Limits :: public java.time.Duration com.ash.engine.host.EngineFile$Limits.startTimeout()
 com.ash.engine.host.EngineFile$Limits :: public java.util.Map<java.lang.String, java.lang.Integer> com.ash.engine.host.EngineFile$Limits.concurrent()
 com.ash.engine.host.EngineFile$Limits :: public long com.ash.engine.host.EngineFile$Limits.memoryMb()
 com.ash.engine.host.EngineFile$Limits :: public static final int com.ash.engine.host.EngineFile$Limits.OPEN_WAIT_SECONDS
+com.ash.engine.host.EngineFile$Limits :: public static final int com.ash.engine.host.EngineFile$Limits.START_TIMEOUT_SECONDS
 com.ash.engine.host.EngineFile$NamedAsk :: public boolean com.ash.engine.host.EngineFile$NamedAsk.prepare()
 com.ash.engine.host.EngineFile$NamedAsk :: public com.ash.engine.host.EngineFile$NamedAsk(java.util.List<java.lang.String>,java.util.Map<java.lang.String, java.lang.Object>,java.util.Map<java.lang.String, java.lang.Object>,java.lang.String)
 com.ash.engine.host.EngineFile$NamedAsk :: public com.ash.engine.host.EngineFile$NamedAsk(java.util.List<java.lang.String>,java.util.Map<java.lang.String, java.lang.Object>,java.util.Map<java.lang.String, java.lang.Object>,java.lang.String,boolean)
@@ -231,24 +237,40 @@ com.ash.engine.host.EngineFile$Trigger :: public java.util.List<java.lang.String
 com.ash.engine.host.EngineInstance :: public <T> T com.ash.engine.host.EngineInstance.request(java.util.concurrent.Callable<T>) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public <T> T com.ash.engine.host.EngineInstance.within(java.util.concurrent.Callable<T>) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public boolean com.ash.engine.host.EngineInstance.quarantined()
+com.ash.engine.host.EngineInstance :: public boolean com.ash.engine.host.EngineInstance.starting()
+com.ash.engine.host.EngineInstance :: public boolean com.ash.engine.host.EngineInstance.stuck()
 com.ash.engine.host.EngineInstance :: public com.ash.engine.Engine com.ash.engine.host.EngineInstance.engine()
 com.ash.engine.host.EngineInstance :: public com.ash.engine.EngineStats com.ash.engine.host.EngineInstance.stats()
 com.ash.engine.host.EngineInstance :: public com.ash.engine.Health com.ash.engine.host.EngineInstance.health()
 com.ash.engine.host.EngineInstance :: public com.ash.engine.LifecycleState com.ash.engine.host.EngineInstance.state()
 com.ash.engine.host.EngineInstance :: public com.ash.engine.Session com.ash.engine.host.EngineInstance.session(com.ash.engine.Snapshot,com.ash.engine.Inputs,com.ash.engine.Control) throws com.ash.engine.EngineException
+com.ash.engine.host.EngineInstance :: public com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance.phase()
 com.ash.engine.host.EngineInstance :: public com.ash.engine.host.EngineInstance(java.lang.String,com.ash.engine.Engine,java.lang.ClassLoader)
+com.ash.engine.host.EngineInstance :: public com.ash.engine.host.EngineInstance(java.lang.String,com.ash.engine.Engine,java.lang.ClassLoader,com.ash.engine.host.Lifecycles,java.time.Duration)
 com.ash.engine.host.EngineInstance :: public int com.ash.engine.host.EngineInstance.inFlight()
 com.ash.engine.host.EngineInstance :: public java.lang.String com.ash.engine.host.EngineInstance.failure()
 com.ash.engine.host.EngineInstance :: public java.lang.String com.ash.engine.host.EngineInstance.suspendedBecause()
-com.ash.engine.host.EngineInstance :: public synchronized void com.ash.engine.host.EngineInstance.init(com.ash.engine.EngineContext) throws com.ash.engine.EngineException
-com.ash.engine.host.EngineInstance :: public synchronized void com.ash.engine.host.EngineInstance.resume() throws com.ash.engine.EngineException
-com.ash.engine.host.EngineInstance :: public synchronized void com.ash.engine.host.EngineInstance.shutdown()
-com.ash.engine.host.EngineInstance :: public synchronized void com.ash.engine.host.EngineInstance.start() throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.admit() throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.boot(com.ash.engine.EngineContext) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.close()
+com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.failStart(java.lang.String)
+com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.init(com.ash.engine.EngineContext) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.onQuarantine(java.lang.Runnable)
+com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.resume() throws com.ash.engine.EngineException
+com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.shutdown()
+com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.start() throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.suspend(java.lang.String,java.time.Duration,java.lang.Runnable) throws com.ash.engine.EngineException
+com.ash.engine.host.EngineInstance$Phase :: public static com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.valueOf(java.lang.String)
+com.ash.engine.host.EngineInstance$Phase :: public static com.ash.engine.host.EngineInstance$Phase[] com.ash.engine.host.EngineInstance$Phase.values()
+com.ash.engine.host.EngineInstance$Phase :: public static final com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.FAILED
+com.ash.engine.host.EngineInstance$Phase :: public static final com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.INITIALISED
+com.ash.engine.host.EngineInstance$Phase :: public static final com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.INITIALISING
+com.ash.engine.host.EngineInstance$Phase :: public static final com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.NEW
+com.ash.engine.host.EngineInstance$Phase :: public static final com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.RESUMING
+com.ash.engine.host.EngineInstance$Phase :: public static final com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.RUNNING
+com.ash.engine.host.EngineInstance$Phase :: public static final com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.SHUTDOWN
+com.ash.engine.host.EngineInstance$Phase :: public static final com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.STARTING
+com.ash.engine.host.EngineInstance$Phase :: public static final com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.SUSPENDED
 com.ash.engine.host.EngineJar :: public com.ash.engine.Engine com.ash.engine.host.EngineJar.create(com.ash.engine.host.EngineJar$Registered) throws java.lang.ReflectiveOperationException
 com.ash.engine.host.EngineJar :: public com.ash.engine.host.EngineJarLoader com.ash.engine.host.EngineJar.loader()
 com.ash.engine.host.EngineJar :: public java.lang.String com.ash.engine.host.EngineJar.sha384()
@@ -442,6 +464,16 @@ com.ash.engine.host.Licence :: public abstract boolean com.ash.engine.host.Licen
 com.ash.engine.host.Licence :: public default java.util.Optional<com.ash.engine.host.Problem> com.ash.engine.host.Licence.check(com.ash.engine.Descriptor,java.lang.String)
 com.ash.engine.host.Licence :: public static com.ash.engine.host.Licence com.ash.engine.host.Licence.of(java.util.Set<java.lang.String>)
 com.ash.engine.host.Licence :: public static final com.ash.engine.host.Licence com.ash.engine.host.Licence.ALL
+com.ash.engine.host.Lifecycles :: public <T> T com.ash.engine.host.Lifecycles.call(java.lang.String,java.time.Duration,java.util.concurrent.Callable<T>,java.util.function.Consumer<? super T>) throws com.ash.engine.EngineException
+com.ash.engine.host.Lifecycles :: public boolean com.ash.engine.host.Lifecycles.busy()
+com.ash.engine.host.Lifecycles :: public boolean com.ash.engine.host.Lifecycles.stuck()
+com.ash.engine.host.Lifecycles :: public com.ash.engine.host.Lifecycles(java.lang.String)
+com.ash.engine.host.Lifecycles :: public int com.ash.engine.host.Lifecycles.lates()
+com.ash.engine.host.Lifecycles :: public java.lang.String com.ash.engine.host.Lifecycles.step()
+com.ash.engine.host.Lifecycles :: public java.lang.String com.ash.engine.host.Lifecycles.threadName()
+com.ash.engine.host.Lifecycles :: public java.time.Duration com.ash.engine.host.Lifecycles.busyFor()
+com.ash.engine.host.Lifecycles :: public static final java.time.Duration com.ash.engine.host.Lifecycles.START_TIMEOUT
+com.ash.engine.host.Lifecycles :: public void com.ash.engine.host.Lifecycles.close()
 com.ash.engine.host.Params :: public static java.util.SortedMap<java.lang.String, java.lang.Object> com.ash.engine.host.Params.options(com.ash.engine.Descriptor,java.util.Map<java.lang.String, java.lang.Object>) throws com.ash.engine.EngineException
 com.ash.engine.host.Params :: public static java.util.SortedMap<java.lang.String, java.lang.Object> com.ash.engine.host.Params.request(com.ash.engine.Descriptor,java.util.List<java.lang.String>,java.util.Map<java.lang.String, java.lang.Object>) throws com.ash.engine.EngineException
 com.ash.engine.host.Platform :: public static boolean com.ash.engine.host.Platform.isPlatform(java.lang.String)

@@ -49,7 +49,7 @@ public final class EngineTemplate {
         b.append("      outputs:\n");
         d.outputs().forEach((n, o) -> b.append("        ").append(n).append(": { serve: [ protocol ] }   # ").append(o.title()).append("\n"));
         b.append("      access: { opens: [ ], visibility: <a host rule> }   # isolation: per-viewer unless a certificate allows shared\n");
-        b.append("      limits: { request-seconds: 30 }\n");
+        b.append("      limits: { request-seconds: 30 }   # start-timeout: 60 (seconds each create, init and start may take; late: failed in words)\n");
         return b.toString();
     }
 }

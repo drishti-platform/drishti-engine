@@ -111,15 +111,31 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
     /** Who may open the engine, the host rule that makes a visibility, and the isolation ({@code per-viewer}, {@code shared}, or null: decided by the certificate). */
     public record Access(List<String> opens, String visibility, String isolation) {}
 
-    /** Limits the host enforces; 0 means the host's default. */
+    /**
+     * Limits the host enforces; 0 means the host's default. {@code startTimeoutSeconds}: the bound of each lifecycle call (create, init,
+     * start; suspend, resume, shutdown) on the engine's own thread (review D2; 0: {@link #START_TIMEOUT_SECONDS}).
+     */
     public record Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent,
-            int openWaitSeconds) {
+            int openWaitSeconds, int startTimeoutSeconds) {
 
         /** The most an interactive request waits for a session that is opening before ENG-5025 "preparing" (7.2 rule 5). */
         public static final int OPEN_WAIT_SECONDS = 2;
 
+        /** The bound of a lifecycle call when the file names none: one setting for create, init and start together. */
+        public static final int START_TIMEOUT_SECONDS = 60;
+
         public Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent) {
             this(memoryMb, threads, requestSeconds, diskGb, refusalTtlSeconds, concurrent, OPEN_WAIT_SECONDS);
+        }
+
+        public Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent,
+                int openWaitSeconds) {
+            this(memoryMb, threads, requestSeconds, diskGb, refusalTtlSeconds, concurrent, openWaitSeconds, START_TIMEOUT_SECONDS);
+        }
+
+        /** The bound of each lifecycle call ({@code limits.start-timeout}). */
+        public java.time.Duration startTimeout() {
+            return java.time.Duration.ofSeconds(startTimeoutSeconds > 0 ? startTimeoutSeconds : START_TIMEOUT_SECONDS);
         }
     }
 
@@ -290,7 +306,7 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
         if (m.get("limits") != null) {
             Map<String, Object> l = map(id, "limits", m.get("limits"));
             keys(id, "limits", l, Set.of("memory-mb", "threads", "request-seconds", "concurrent", "disk-gb", "refusal-ttl-seconds",
-                    "open-wait-seconds"));
+                    "open-wait-seconds", "start-timeout"));
             Map<String, Integer> conc = new TreeMap<>();
             if (l.get("concurrent") != null) {
                 for (Map.Entry<String, Object> e : map(id, "limits.concurrent", l.get("concurrent")).entrySet()) {
@@ -303,7 +319,8 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
             limits = new Limits(whole(id, "limits.memory-mb", l.getOrDefault("memory-mb", 0L), 0), (int) whole(id, "limits.threads", l.getOrDefault("threads", 0L), 0),
                     (int) whole(id, "limits.request-seconds", l.getOrDefault("request-seconds", 30L), 1), (int) whole(id, "limits.disk-gb", l.getOrDefault("disk-gb", 0L), 0),
                     (int) whole(id, "limits.refusal-ttl-seconds", l.getOrDefault("refusal-ttl-seconds", 0L), 0), Collections.unmodifiableMap(conc),
-                    (int) whole(id, "limits.open-wait-seconds", l.getOrDefault("open-wait-seconds", (long) Limits.OPEN_WAIT_SECONDS), 0));
+                    (int) whole(id, "limits.open-wait-seconds", l.getOrDefault("open-wait-seconds", (long) Limits.OPEN_WAIT_SECONDS), 0),
+                    seconds(id, "limits.start-timeout", l.get("start-timeout"), Limits.START_TIMEOUT_SECONDS));
         }
         return new EngineFile(id, enabled(id, m.get("enabled")), m.get("changed") == null ? Map.of() : map(id, "changed", m.get("changed")), pin, snap,
                 Collections.unmodifiableMap(inputs), m.get("options") == null ? Map.of() : map(id, "options", m.get("options")), List.copyOf(triggers),
@@ -425,6 +442,29 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
             throw bad(id, w, "true or false");
         }
         return b;
+    }
+
+    /** Whole seconds, 1 or more: a number ({@code 90}) or a duration ({@code 90s}, {@code 2m}); {@code dflt} when absent. */
+    private static int seconds(String id, String w, Object v, int dflt) throws EngineException {
+        if (v == null) {
+            return dflt;
+        }
+        long n;
+        if (v instanceof Long l) {
+            n = l;
+        } else if (v instanceof String t) {
+            try {
+                n = Coalescer.duration(t, java.time.Duration.ZERO).toSeconds();
+            } catch (IllegalArgumentException e) {
+                throw bad(id, w, "seconds (90) or a duration (90s, 2m), 1 s or more");
+            }
+        } else {
+            throw bad(id, w, "seconds (90) or a duration (90s, 2m), 1 s or more");
+        }
+        if (n < 1 || n > Integer.MAX_VALUE) {
+            throw bad(id, w, "seconds (90) or a duration (90s, 2m), 1 s or more");
+        }
+        return (int) n;
     }
 
     private static long whole(String id, String w, Object v, long min) throws EngineException {

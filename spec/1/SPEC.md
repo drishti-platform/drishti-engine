@@ -791,6 +791,13 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
    that throws leaving the engine `FAILED` with its words, `health()` and `stats()`, and `requireServing()` (`ENG-5023` when suspended,
    `ENG-5020` otherwise). An engine SHOULD extend it and write only its hooks (`onInit`, `onStart`, `onSuspend`, `onResume`,
    `onShutdown`), its sessions and, when it can be impaired while running, `healthReasons()`.
+9. A host runs every lifecycle call of an engine (its creation, `init`, `start`, `suspend`, `resume`, `shutdown`) on a thread of the
+   engine's own (`drishti-engine-<id>-life`), outside every lock of the host, and waits at most `limits.start-timeout` (9.1; default
+   60 s) for each. A late call leaves the instance `FAILED` in words (`ENG-1017`: "market-risk did not start within 60 s (in init); its
+   start thread still runs"); the thread is interrupted once and, if it never ends, left and counted; whatever the late call returns is
+   discarded (the engine shut down on that thread). A late `shutdown` leaves the instance `SHUTDOWN`, what it holds pinned. A second
+   transition while one runs is `ENG-5020` at once ("is starting; ask again"). An administrator's start makes a new instance beside a
+   stuck one. Engines start beside each other; a slow or broken one never stops the host's start. [host]
 
 ### 7.2 Session
 
@@ -1049,7 +1056,7 @@ Normative for Drishti; another host MAY use the same schema.
 | `outputs.<name>` | | `enabled`, `serve: [protocol, flight]`, `live: true`, `store: { lake, table, mode }`, `access` |
 | `uses.<port>` | | `{ engine, output }` |
 | `access` | yes | `opens: [..]`, `visibility: <host rule>`, `isolation`: `per-viewer` or `shared` (8.6 rule 7). Default: `shared` when a certificate beside the JAR lists the `filter-equivalence` and `interleaving` laws, else `per-viewer`; `shared` without that certificate refuses the start |
-| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5) |
+| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5), `start-timeout` (seconds or a duration such as `2m`, default 60: the bound of each lifecycle call, 7.1 rule 9) |
 | `placement` | | `roles`, `nodes`, `shards: { count }` |
 
 ### 9.2 JSON Schema (the value of `drishti.engines.<id>`)
@@ -1101,6 +1108,7 @@ Normative for Drishti; another host MAY use the same schema.
       "memory-mb": { "type": "integer", "minimum": 0 }, "threads": { "type": "integer", "minimum": 0 },
       "request-seconds": { "type": "integer", "minimum": 1 }, "disk-gb": { "type": "integer", "minimum": 0 },
       "refusal-ttl-seconds": { "type": "integer", "minimum": 0 }, "open-wait-seconds": { "type": "integer", "minimum": 0 },
+      "start-timeout": { "oneOf": [ { "type": "integer", "minimum": 1 }, { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" } ] },
       "concurrent": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } } } },
     "placement": { "type": "object" }
   }
@@ -1246,6 +1254,7 @@ public final class EngineException extends Exception {
 | `ENG-1012` | REFUSED | trust is `pinned` and the engine file has no pin, or no certificate beside the JAR matches it |
 | `ENG-1013` | REFUSED | an option is unknown or outside what is allowed |
 | `ENG-1014` | REFUSED | the installation's licence does not grant the engine's `product` (the engine, its version and file, and the product, in the words) |
+| `ENG-1017` | UNAVAILABLE | a lifecycle call (creation, `init`, `start`; `suspend`, `resume`, `shutdown`) did not return within `limits.start-timeout` (7.1 rule 9): the step and the bound in the words; the instance is `FAILED` (`SHUTDOWN` for a late shutdown) |
 | `ENG-2001` | REFUSED | an input name the descriptor does not declare |
 | `ENG-2003` | REFUSED | a column the input does not declare was asked for |
 | `ENG-2011` | REFUSED | a required input has no conforming kind |
