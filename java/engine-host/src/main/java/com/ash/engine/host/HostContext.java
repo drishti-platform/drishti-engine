@@ -25,6 +25,7 @@ import com.ash.engine.Request;
 import com.ash.engine.Snapshot;
 import com.ash.engine.Stamp;
 import com.ash.engine.Supplier;
+import com.ash.engine.Workers;
 import com.ash.engine.text.Canonical;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -60,6 +61,7 @@ public final class HostContext implements EngineContext {
     private final List<String> audit = new CopyOnWriteArrayList<>();
     private final List<String> log = new CopyOnWriteArrayList<>();
     private volatile com.ash.engine.Kept kept = com.ash.engine.Kept.NONE;
+    private final Workers workers;
 
     /**
      * @param descriptor the engine's descriptor; its canonical form is hashed into every stamp
@@ -69,6 +71,17 @@ public final class HostContext implements EngineContext {
     public HostContext(Descriptor descriptor, SortedMap<String, Object> options, Path workDir, Clock clock, ExecutorService executor,
             Budget budget, Map<String, Supplier> suppliers, Function<Snapshot, Optional<Supplier>> peer,
             Function<Snapshot, SortedMap<String, String>> inputStamps) {
+        this(descriptor, options, workDir, clock, executor, budget, suppliers, peer, inputStamps, Workers.NONE);
+    }
+
+    /**
+     * As the constructor above, with the host's worker seam ({@code Supervisor.workersFor(id, workDir)}, engine API 0.1.1): the only way
+     * the engine has a process. {@link Workers#NONE} for a host without it.
+     */
+    public HostContext(Descriptor descriptor, SortedMap<String, Object> options, Path workDir, Clock clock, ExecutorService executor,
+            Budget budget, Map<String, Supplier> suppliers, Function<Snapshot, Optional<Supplier>> peer,
+            Function<Snapshot, SortedMap<String, String>> inputStamps, Workers workers) {
+        this.workers = workers == null ? Workers.NONE : workers;
         this.descriptor = descriptor;
         this.descriptorHash = Canonical.sha384(Canonical.json(descriptor.raw()));
         this.options = Collections.unmodifiableSortedMap(new TreeMap<>(options));
@@ -152,6 +165,11 @@ public final class HostContext implements EngineContext {
     @Override
     public com.ash.engine.Kept kept() {
         return kept;
+    }
+
+    @Override
+    public Workers workers() {
+        return workers;
     }
 
     /** The audit notes the engine wrote, in order. */

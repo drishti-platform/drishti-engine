@@ -29,6 +29,8 @@ class public abstract interface com.ash.engine.Session implements java.lang.Auto
 class public abstract interface com.ash.engine.Supplier
 class public abstract interface com.ash.engine.Table
 class public abstract interface com.ash.engine.VectorSink
+class public abstract interface com.ash.engine.Worker implements java.lang.AutoCloseable
+class public abstract interface com.ash.engine.Workers
 class public abstract static @interface com.ash.engine.EngineFunction$Merge implements java.lang.annotation.Annotation
 class public abstract static interface com.ash.engine.EngineMeter$Call
 class public abstract static interface com.ash.engine.ImageWriter$DoubleRows
@@ -73,11 +75,13 @@ class public final record com.ash.engine.Step
 class public final record com.ash.engine.TableSchema
 class public final record com.ash.engine.VectorScan
 class public final record com.ash.engine.Visibility
+class public final record com.ash.engine.WorkerSpec
 class public static final enum com.ash.engine.Aggregate$Fn
 class public static final enum com.ash.engine.ColumnSchema$Carrier
 class public static final enum com.ash.engine.EngineException$Kind
 class public static final enum com.ash.engine.EngineMeter$Outcome
 class public static final enum com.ash.engine.Health$State
+class public static final enum com.ash.engine.WorkerSpec$Kind
 class public static final record com.ash.engine.Descriptor$Column
 class public static final record com.ash.engine.Descriptor$Dimension
 class public static final record com.ash.engine.Descriptor$Input
@@ -96,6 +100,7 @@ class public static final record com.ash.engine.Filter$Not implements com.ash.en
 class public static final record com.ash.engine.Filter$Or implements com.ash.engine.Filter
 class public static final record com.ash.engine.Filter$Range implements com.ash.engine.Filter
 class public static final record com.ash.engine.Request$Hash
+class public static final record com.ash.engine.Worker$Status
 com.ash.engine.Aggregate :: public com.ash.engine.Aggregate$Fn com.ash.engine.Aggregate.fn()
 com.ash.engine.Aggregate :: public com.ash.engine.Aggregate(java.lang.String,com.ash.engine.Aggregate$Fn,java.lang.String,java.lang.String)
 com.ash.engine.Aggregate :: public final boolean com.ash.engine.Aggregate.equals(java.lang.Object)
@@ -382,6 +387,7 @@ com.ash.engine.EngineContext :: public abstract java.util.Optional<com.ash.engin
 com.ash.engine.EngineContext :: public abstract java.util.Optional<com.ash.engine.Supplier> com.ash.engine.EngineContext.supplier(java.lang.String)
 com.ash.engine.EngineContext :: public abstract java.util.concurrent.ExecutorService com.ash.engine.EngineContext.executor()
 com.ash.engine.EngineContext :: public default com.ash.engine.Kept com.ash.engine.EngineContext.kept()
+com.ash.engine.EngineContext :: public default com.ash.engine.Workers com.ash.engine.EngineContext.workers()
 com.ash.engine.EngineException :: public boolean com.ash.engine.EngineException.retry()
 com.ash.engine.EngineException :: public com.ash.engine.EngineException$Kind com.ash.engine.EngineException.kind()
 com.ash.engine.EngineException :: public com.ash.engine.EngineException(java.lang.String,com.ash.engine.EngineException$Kind,java.lang.String)
@@ -786,6 +792,64 @@ com.ash.engine.Visibility :: public final java.lang.String com.ash.engine.Visibi
 com.ash.engine.Visibility :: public java.lang.String com.ash.engine.Visibility.signature()
 com.ash.engine.Visibility :: public java.util.Map<java.lang.String, com.ash.engine.Filter> com.ash.engine.Visibility.rows()
 com.ash.engine.Visibility :: public java.util.Set<java.lang.String> com.ash.engine.Visibility.masked()
+com.ash.engine.Worker :: public abstract byte[] com.ash.engine.Worker.call(java.lang.String,java.lang.String,byte[],com.ash.engine.RequestClass,com.ash.engine.Control) throws com.ash.engine.EngineException
+com.ash.engine.Worker :: public abstract com.ash.engine.Worker$Status com.ash.engine.Worker.status()
+com.ash.engine.Worker :: public abstract void com.ash.engine.Worker.cancel(java.lang.String)
+com.ash.engine.Worker :: public abstract void com.ash.engine.Worker.close()
+com.ash.engine.Worker :: public abstract void com.ash.engine.Worker.kill(java.lang.String)
+com.ash.engine.Worker :: public default byte[] com.ash.engine.Worker.call(java.lang.String,byte[],com.ash.engine.RequestClass,com.ash.engine.Control) throws com.ash.engine.EngineException
+com.ash.engine.Worker$Status :: public boolean com.ash.engine.Worker$Status.failed()
+com.ash.engine.Worker$Status :: public com.ash.engine.Worker$Status(java.lang.String,java.lang.String,int,int,int,long,java.lang.Integer,long)
+com.ash.engine.Worker$Status :: public final boolean com.ash.engine.Worker$Status.equals(java.lang.Object)
+com.ash.engine.Worker$Status :: public final int com.ash.engine.Worker$Status.hashCode()
+com.ash.engine.Worker$Status :: public final java.lang.String com.ash.engine.Worker$Status.toString()
+com.ash.engine.Worker$Status :: public int com.ash.engine.Worker$Status.busy()
+com.ash.engine.Worker$Status :: public int com.ash.engine.Worker$Status.processes()
+com.ash.engine.Worker$Status :: public int com.ash.engine.Worker$Status.waiting()
+com.ash.engine.Worker$Status :: public java.lang.Integer com.ash.engine.Worker$Status.lastExit()
+com.ash.engine.Worker$Status :: public java.lang.String com.ash.engine.Worker$Status.state()
+com.ash.engine.Worker$Status :: public java.lang.String com.ash.engine.Worker$Status.words()
+com.ash.engine.Worker$Status :: public long com.ash.engine.Worker$Status.calls()
+com.ash.engine.Worker$Status :: public long com.ash.engine.Worker$Status.exits()
+com.ash.engine.Worker$Status :: public static final java.lang.String com.ash.engine.Worker$Status.FAILED
+com.ash.engine.Worker$Status :: public static final java.lang.String com.ash.engine.Worker$Status.RESTARTING
+com.ash.engine.Worker$Status :: public static final java.lang.String com.ash.engine.Worker$Status.RUNNING
+com.ash.engine.Worker$Status :: public static final java.lang.String com.ash.engine.Worker$Status.STOPPED
+com.ash.engine.WorkerSpec :: public com.ash.engine.WorkerSpec$Kind com.ash.engine.WorkerSpec.kind()
+com.ash.engine.WorkerSpec :: public com.ash.engine.WorkerSpec(java.lang.String,com.ash.engine.WorkerSpec$Kind,java.lang.String,java.util.List<java.lang.String>,java.util.List<java.lang.String>,int,int,java.lang.String,java.lang.String,long,int,int,java.time.Duration,java.time.Duration,double)
+com.ash.engine.WorkerSpec :: public double com.ash.engine.WorkerSpec.batchShare()
+com.ash.engine.WorkerSpec :: public final boolean com.ash.engine.WorkerSpec.equals(java.lang.Object)
+com.ash.engine.WorkerSpec :: public final int com.ash.engine.WorkerSpec.hashCode()
+com.ash.engine.WorkerSpec :: public final java.lang.String com.ash.engine.WorkerSpec.toString()
+com.ash.engine.WorkerSpec :: public int com.ash.engine.WorkerSpec.cpuSeconds()
+com.ash.engine.WorkerSpec :: public int com.ash.engine.WorkerSpec.max()
+com.ash.engine.WorkerSpec :: public int com.ash.engine.WorkerSpec.min()
+com.ash.engine.WorkerSpec :: public int com.ash.engine.WorkerSpec.recycleAfter()
+com.ash.engine.WorkerSpec :: public java.lang.String com.ash.engine.WorkerSpec.entry()
+com.ash.engine.WorkerSpec :: public java.lang.String com.ash.engine.WorkerSpec.isolation()
+com.ash.engine.WorkerSpec :: public java.lang.String com.ash.engine.WorkerSpec.mode()
+com.ash.engine.WorkerSpec :: public java.lang.String com.ash.engine.WorkerSpec.name()
+com.ash.engine.WorkerSpec :: public java.time.Duration com.ash.engine.WorkerSpec.idleStop()
+com.ash.engine.WorkerSpec :: public java.time.Duration com.ash.engine.WorkerSpec.startTimeout()
+com.ash.engine.WorkerSpec :: public java.util.List<java.lang.String> com.ash.engine.WorkerSpec.args()
+com.ash.engine.WorkerSpec :: public java.util.List<java.lang.String> com.ash.engine.WorkerSpec.codePath()
+com.ash.engine.WorkerSpec :: public long com.ash.engine.WorkerSpec.memoryBytes()
+com.ash.engine.WorkerSpec :: public static com.ash.engine.WorkerSpec com.ash.engine.WorkerSpec.of(java.lang.String,com.ash.engine.WorkerSpec$Kind,java.lang.String)
+com.ash.engine.WorkerSpec :: public static final java.util.Set<java.lang.String> com.ash.engine.WorkerSpec.ISOLATIONS
+com.ash.engine.WorkerSpec :: public static final java.util.Set<java.lang.String> com.ash.engine.WorkerSpec.MODES
+com.ash.engine.WorkerSpec$Kind :: public static com.ash.engine.WorkerSpec$Kind com.ash.engine.WorkerSpec$Kind.valueOf(java.lang.String)
+com.ash.engine.WorkerSpec$Kind :: public static com.ash.engine.WorkerSpec$Kind[] com.ash.engine.WorkerSpec$Kind.values()
+com.ash.engine.WorkerSpec$Kind :: public static final com.ash.engine.WorkerSpec$Kind com.ash.engine.WorkerSpec$Kind.JAVA
+com.ash.engine.WorkerSpec$Kind :: public static final com.ash.engine.WorkerSpec$Kind com.ash.engine.WorkerSpec$Kind.PYTHON
+com.ash.engine.Workers :: public abstract com.ash.engine.Worker com.ash.engine.Workers.start(com.ash.engine.WorkerSpec) throws com.ash.engine.EngineException
+com.ash.engine.Workers :: public default java.util.Set<java.lang.String> com.ash.engine.Workers.offers()
+com.ash.engine.Workers :: public static final com.ash.engine.Workers com.ash.engine.Workers.NONE
+com.ash.engine.Workers :: public static final java.lang.String com.ash.engine.Workers.FORK
+com.ash.engine.Workers :: public static final java.lang.String com.ash.engine.Workers.JAVA
+com.ash.engine.Workers :: public static final java.lang.String com.ash.engine.Workers.PYTHON
+com.ash.engine.Workers :: public static final java.lang.String com.ash.engine.Workers.STANDARD
+com.ash.engine.Workers :: public static final java.lang.String com.ash.engine.Workers.STRICT
+com.ash.engine.Workers :: public static final java.lang.String com.ash.engine.Workers.WARM
 com.ash.engine.text.Canonical :: public static java.lang.String com.ash.engine.text.Canonical.bits(double)
 com.ash.engine.text.Canonical :: public static java.lang.String com.ash.engine.text.Canonical.json(java.lang.Object)
 com.ash.engine.text.Canonical :: public static java.lang.String com.ash.engine.text.Canonical.sha384(byte[])

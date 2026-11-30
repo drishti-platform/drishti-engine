@@ -17,11 +17,13 @@ package com.ash.engine.tck;
 
 import com.ash.engine.Descriptor;
 import com.ash.engine.Engine;
+import com.ash.engine.EngineContext;
 import com.ash.engine.EngineException;
 import com.ash.engine.LifecycleState;
 import com.ash.engine.Request;
 import com.ash.engine.Session;
 import com.ash.engine.Snapshot;
+import com.ash.engine.Workers;
 import com.ash.engine.host.EngineInstance;
 import com.ash.engine.host.HostControl;
 import java.nio.file.Files;
@@ -37,7 +39,8 @@ import java.util.stream.Stream;
 /**
  * The lifecycle law (specification 7.1): every legal transition, every illegal one refused as {@code ENG-5020}, suspend then resume keeps
  * answers bit-identical and is cheap, a suspended instance refuses with {@code ENG-5023} in the word "suspended", shutdown is idempotent
- * and leaves no thread and no file of the engine.
+ * and leaves no thread and no file of the engine; on a host without the worker seam the engine starts or refuses in words (law
+ * {@code workers}).
  */
 final class Lifecycle {
 
@@ -56,6 +59,7 @@ final class Lifecycle {
             Engine engine = host.within(() -> host.subject().create());
             EngineInstance inst = new EngineInstance(d.id(), engine, Thread.currentThread().getContextClassLoader());
             out.add(Result.of(GROUP, s, "legal transitions", transitions(inst, o), null));
+            out.add(Result.of(GROUP, s, "no worker seam is words", noSeam(host, o), null));
             // a second instance, running, for the suspend and resume law
             Engine second = host.within(() -> host.subject().create());
             EngineInstance run = new EngineInstance(d.id(), second, Thread.currentThread().getContextClassLoader());
@@ -95,6 +99,49 @@ final class Lifecycle {
         }
         out.add(Result.of(GROUP, s, "no thread left after shutdown", threads(before), null));
         return out;
+    }
+
+    /**
+     * The law {@code workers} (specification 5.4, review D7): on a host without the worker seam ({@link Workers#NONE}) the engine starts,
+     * or refuses its init or start in words (an {@code EngineException} of its own code, typically from {@code ENG-7005}); it never throws
+     * anything else. Null when it holds.
+     */
+    private static String noSeam(KitHost host, KitHost.Opened o) {
+        Descriptor d = host.descriptor();
+        EngineContext none = withoutWorkers(o.context());
+        try {
+            Engine e = host.within(() -> host.subject().create());
+            EngineInstance i = new EngineInstance(d.id(), e, Thread.currentThread().getContextClassLoader());
+            try {
+                i.init(none);
+                i.start();
+                return null;
+            } catch (EngineException x) {
+                return "ENG-9000".equals(x.code()) ? "without a worker seam the engine threw instead of refusing in words: " + x.getMessage() : null;
+            } finally {
+                i.shutdown();
+            }
+        } catch (Exception x) {
+            return "the engine could not be created: " + x;
+        }
+    }
+
+    /** The context {@code c} with no worker seam. */
+    private static EngineContext withoutWorkers(EngineContext c) {
+        return new EngineContext() {
+            @Override public com.ash.engine.Options options() { return c.options(); }
+            @Override public Path workDir() { return c.workDir(); }
+            @Override public java.time.Clock clock() { return c.clock(); }
+            @Override public java.util.concurrent.ExecutorService executor() { return c.executor(); }
+            @Override public com.ash.engine.MemoryBudget memory() { return c.memory(); }
+            @Override public com.ash.engine.Audit audit() { return c.audit(); }
+            @Override public com.ash.engine.Log log() { return c.log(); }
+            @Override public java.util.Optional<com.ash.engine.Supplier> supplier(String port) { return c.supplier(port); }
+            @Override public java.util.Optional<com.ash.engine.Supplier> peer(Snapshot other) { return c.peer(other); }
+            @Override public com.ash.engine.Stamp stamp(Snapshot snapshot, Request request) { return c.stamp(snapshot, request); }
+            @Override public com.ash.engine.Kept kept() { return c.kept(); }
+            @Override public Workers workers() { return Workers.NONE; }
+        };
     }
 
     /** NEW to SHUTDOWN, every legal step taken and every illegal call refused as ENG-5020. Null when it holds. */

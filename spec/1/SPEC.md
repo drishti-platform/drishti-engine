@@ -393,6 +393,9 @@ public interface EngineContext {
 
     /** The host's kept images (18 rule 8). A host without them answers Kept.NONE: nothing found, each build an image of its own. */
     default Kept kept() { return Kept.NONE; }
+
+    /** The host's worker seam (5.4, API 0.1.1): the only way an engine has a process. A host without it answers Workers.NONE. */
+    default Workers workers() { return Workers.NONE; }
 }
 
 /** Images an engine builds from a session's inputs and reads many times, kept once in memory the host owns (18 rule 8). */
@@ -512,6 +515,43 @@ public interface Control {
 ```
 
 An engine MUST call `check()` at least once per batch read and at least once per declared `cancel-latency` of work. [K]
+
+### 5.4 `Workers` (engine API 0.1.1)
+
+```java
+public interface Workers {                      // EngineContext.workers(): the host's one supervisor, seen by the engine
+    Worker start(WorkerSpec spec) throws EngineException;
+    default Set<String> offers() { return Set.of(); }   // python, java, fork, warm, standard, strict: what this host has
+    Workers NONE = ...;                         // every start is ENG-7005 "this host starts no worker processes"
+}
+public interface Worker extends AutoCloseable { // a supervised set of 0..max processes of one spec; thread-safe
+    byte[] call(String requestId, String op, byte[] body, RequestClass c, Control control) throws EngineException;
+    default byte[] call(String op, byte[] body, RequestClass c, Control control) throws EngineException { ... }
+    void cancel(String requestId);  void kill(String why);  Status status();  @Override void close();
+    record Status(String state, String words, int processes, int busy, int waiting, long exits, Integer lastExit, long calls) {}
+}
+public record WorkerSpec(String name, Kind kind /* PYTHON, JAVA */, String entry /* module or main class */, List<String> args,
+    List<String> codePath /* under workDir() */, int min, int max, String mode /* auto, fork, warm */, String isolation /* standard, strict */,
+    long memoryBytes, int cpuSeconds, int recycleAfter, Duration idleStop, Duration startTimeout, double batchShare) {}
+```
+
+1. An engine MUST NOT start a process itself (8.4); it asks the host's supervisor through `workers()`. A `WorkerSpec` is a plain value: it
+   holds no host object and names no path outside `workDir()` (a refusal in words). The host resolves the interpreter (the engine names
+   none), builds the command (the interpreter or the JDK with arguments only), and starts, watches, restarts and ends the processes.
+2. The host owns the channel (frames with call ids, the wire version said in the worker's first frame, `ready`; another version is
+   `ENG-7002`), the ready wait (`startTimeout`; a late start is `ENG-7001` and is not counted as an exit), the exit watch, kills by exact
+   process, restarts with back-off and a breaker (three exits within a minute leave the set `failed` in words, shown in the engine's
+   health; the engine is not quarantined), the fair queue (interactive, then event, then batch within `batchShare` of `max`), `min` and
+   `max`, idle stop and recycle. A call blocks the engine's thread to the control's deadline; a cancelled or late call is cancelled in the
+   worker, then its process is killed if it does not stop (`ENG-5010`, `ENG-5011`). A process that exits under a call is `ENG-7001`
+   (UNAVAILABLE) with `retry-after-seconds`.
+3. A worker ends itself when its standard input closes (the host is gone) and when a call runs well past its deadline; after a crash of
+   the host, the next start kills only a recorded process whose start instant matches the record, never by name.
+4. `offers()` is what the host's operating system has (the strict sandbox: Linux; a fork per call: Linux and macOS). An engine resolves
+   `auto` and its defaults from it, never from a system property. A kind, mode or isolation the host lacks is refused in words
+   (`ENG-7004` for a sandbox, `ENG-7001` for an interpreter it lacks or refuses).
+5. A host without the seam gives `Workers.NONE`: an engine that needs a worker refuses `init` in words and is off on that host; the
+   host's start goes on. The kit's law `workers` proves it. An engine that calls `workers()` declares `api: "0.1.1"`.
 
 ## 6. The descriptor
 
@@ -919,7 +959,8 @@ For every output column with `measure: true`:
 
 ### 8.4 Closed
 
-An engine MUST NOT: open a network connection; start a process; load native code other than from its own jar, behind a guard
+An engine MUST NOT: open a network connection; start a process (it asks the host's supervisor through `EngineContext.workers()`, 5.4);
+load native code other than from its own jar, behind a guard
 that falls back to Java; read or write a file outside `workDir()` (reading its own jar's resources is allowed); create a
 thread or an executor; call `System.exit` or `Runtime.halt`; read environment variables or system properties for behaviour;
 hold mutable static state; use reflection to reach a host class; reference a class outside its own JAR, the platform packages
@@ -1241,6 +1282,8 @@ public final class EngineException extends Exception {
 | `ENG-6001` to `ENG-6099` | | kit findings, one per rule marked [K]; never thrown at run time |
 | `ENG-7001` | UNAVAILABLE | the engine's process is not running or did not answer |
 | `ENG-7002` | FAILED | the process and the host disagree on the wire version |
+| `ENG-7004` | UNAVAILABLE | the sandbox or mode a worker asks for is not offered on this node (the strict sandbox is Linux only; fork is not offered on Windows): that worker is off in words, others run on |
+| `ENG-7005` | UNAVAILABLE | the host has no worker seam (`Workers.NONE`): it starts no worker processes (5.4 rule 5) |
 | `ENG-9000` | FAILED | the engine threw something else |
 
 ### 11.3 An engine's own codes

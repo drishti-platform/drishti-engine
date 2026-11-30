@@ -34,6 +34,7 @@ import com.ash.engine.host.HostContext;
 import com.ash.engine.host.HostControl;
 import com.ash.engine.host.KeptImages;
 import com.ash.engine.host.Params;
+import com.ash.engine.host.process.Supervisor;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -145,11 +146,18 @@ public final class KitHost {
     private final ElOracle el;
     private final RowInputs.Recorder recorder = new RowInputs.Recorder();
     private final AtomicInteger folders = new AtomicInteger();
+    /**
+     * The kit's worker seam (specification 5.4): the same supervisor every host uses, its records under the kit's work folder. Python
+     * workers run when the environment names an interpreter ({@code DRISHTI_PYTHON}); without one they are refused in words, as on a host
+     * that has none. It makes no thread until an engine starts a worker.
+     */
+    private final Supervisor workers;
 
     public KitHost(Subject subject, Path workRoot, ElOracle el) {
         this.subject = subject;
         this.workRoot = workRoot;
         this.el = el;
+        this.workers = new Supervisor(workRoot.resolve("workers"), Supervisor.Os.current(), System.getenv("DRISHTI_PYTHON"));
     }
 
     public Subject subject() {
@@ -218,10 +226,12 @@ public final class KitHost {
         bySnapshot.put(snapshot.text(), inputs);
         Instant now = c.given().snapshot().values().stream().filter(s -> s.matches("\\d{4}-\\d{2}-\\d{2}")).findFirst()
                 .map(s -> Instant.parse(s + "T12:00:00Z")).orElse(Instant.parse("2026-01-01T12:00:00Z"));
+        String seat = d.id() + "-" + work.getFileName();                // each instance's workers apart: closing one stops only its own
         HostContext ctx = new HostContext(d, options, work, Clock.fixed(now, ZoneOffset.UTC), ex, budget, Map.of(), s -> Optional.empty(),
-                s -> bySnapshot.containsKey(s.text()) ? bySnapshot.get(s.text()).stamps() : new TreeMap<>());
+                s -> bySnapshot.containsKey(s.text()) ? bySnapshot.get(s.text()).stamps() : new TreeMap<>(), workers.workersFor(seat, work));
         Engine engine = within(subject::create);
         Opened o = new Opened(this, c, v, engine, ctx, ex, work, rows, snapshot, bySnapshot);
+        o.seat = seat;
         if (v.images()) {                                               // the case's own folder: a second run finds the first's images
             String signature = v.perViewer() ? Cases.signature(v.visibility() != null ? v.visibility() : c.request().visibility()) : "all";
             o.kept = new KeptImages(workRoot.resolve("kept").resolve(KeptImages.safe(c.name())), d.id(), d.version(), ctx.descriptorHash(),
@@ -299,6 +309,7 @@ public final class KitHost {
         private final Map<String, RowInputs> bySnapshot;
         Session session;
         KeptImages kept;
+        String seat;
         private boolean closed;
 
         Opened(KitHost host, Cases.Case c, Variation v, Engine engine, HostContext ctx, ExecutorService ex, Path work,
@@ -418,6 +429,9 @@ public final class KitHost {
                 if (kept != null) {
                     kept.release(session);
                     kept.close();
+                }
+                if (seat != null) {
+                    host.workers.stop(seat);                            // the engine's worker processes end with it
                 }
                 ex.shutdownNow();
                 deleteTree(work);

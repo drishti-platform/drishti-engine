@@ -4,6 +4,7 @@ class public abstract interface com.ash.engine.host.Licence
 class public abstract static interface com.ash.engine.host.Admission$Permit implements java.lang.AutoCloseable
 class public abstract static interface com.ash.engine.host.KeptImages$Mapper
 class public abstract static interface com.ash.engine.host.Sessions$Lease implements java.lang.AutoCloseable
+class public abstract static interface com.ash.engine.host.process.JavaWorker$Handler
 class public final class com.ash.engine.host.Admission
 class public final class com.ash.engine.host.AnswerCache
 class public final class com.ash.engine.host.Budget implements com.ash.engine.MemoryBudget
@@ -24,16 +25,21 @@ class public final class com.ash.engine.host.Sessions implements java.lang.AutoC
 class public final class com.ash.engine.host.Stamping
 class public final class com.ash.engine.host.StartChecks
 class public final class com.ash.engine.host.Versions
+class public final class com.ash.engine.host.process.JavaWorker
+class public final class com.ash.engine.host.process.Supervisor implements java.lang.AutoCloseable
 class public final record com.ash.engine.host.Certificate
 class public final record com.ash.engine.host.EngineFile
 class public final record com.ash.engine.host.Problem
 class public final record com.ash.engine.host.Provided
+class public final record com.ash.engine.host.process.JobResult
+class public final record com.ash.engine.host.process.JobSpec
 class public static final class com.ash.engine.host.AnswerCache$Kept
 class public static final class com.ash.engine.host.EngineJar$Refused extends java.lang.ReflectiveOperationException
 class public static final class com.ash.engine.host.EngineJar$Registered
 class public static final class com.ash.engine.host.ImageFile$Mapped
 class public static final enum com.ash.engine.host.EngineLib$State
 class public static final enum com.ash.engine.host.StartChecks$Trust
+class public static final enum com.ash.engine.host.process.Supervisor$Os
 class public static final record com.ash.engine.host.EngineFile$Access
 class public static final record com.ash.engine.host.EngineFile$Binding
 class public static final record com.ash.engine.host.EngineFile$Limits
@@ -349,9 +355,11 @@ com.ash.engine.host.HostContext :: public com.ash.engine.Log com.ash.engine.host
 com.ash.engine.host.HostContext :: public com.ash.engine.MemoryBudget com.ash.engine.host.HostContext.memory()
 com.ash.engine.host.HostContext :: public com.ash.engine.Options com.ash.engine.host.HostContext.options()
 com.ash.engine.host.HostContext :: public com.ash.engine.Stamp com.ash.engine.host.HostContext.stamp(com.ash.engine.Snapshot,com.ash.engine.Request)
+com.ash.engine.host.HostContext :: public com.ash.engine.Workers com.ash.engine.host.HostContext.workers()
 com.ash.engine.host.HostContext :: public com.ash.engine.host.Budget com.ash.engine.host.HostContext.budget()
 com.ash.engine.host.HostContext :: public com.ash.engine.host.HostContext com.ash.engine.host.HostContext.kept(com.ash.engine.Kept)
 com.ash.engine.host.HostContext :: public com.ash.engine.host.HostContext(com.ash.engine.Descriptor,java.util.SortedMap<java.lang.String, java.lang.Object>,java.nio.file.Path,java.time.Clock,java.util.concurrent.ExecutorService,com.ash.engine.host.Budget,java.util.Map<java.lang.String, com.ash.engine.Supplier>,java.util.function.Function<com.ash.engine.Snapshot, java.util.Optional<com.ash.engine.Supplier>>,java.util.function.Function<com.ash.engine.Snapshot, java.util.SortedMap<java.lang.String, java.lang.String>>)
+com.ash.engine.host.HostContext :: public com.ash.engine.host.HostContext(com.ash.engine.Descriptor,java.util.SortedMap<java.lang.String, java.lang.Object>,java.nio.file.Path,java.time.Clock,java.util.concurrent.ExecutorService,com.ash.engine.host.Budget,java.util.Map<java.lang.String, com.ash.engine.Supplier>,java.util.function.Function<com.ash.engine.Snapshot, java.util.Optional<com.ash.engine.Supplier>>,java.util.function.Function<com.ash.engine.Snapshot, java.util.SortedMap<java.lang.String, java.lang.String>>,com.ash.engine.Workers)
 com.ash.engine.host.HostContext :: public java.lang.String com.ash.engine.host.HostContext.descriptorHash()
 com.ash.engine.host.HostContext :: public java.lang.String com.ash.engine.host.HostContext.optionsHash()
 com.ash.engine.host.HostContext :: public java.nio.file.Path com.ash.engine.host.HostContext.workDir()
@@ -521,3 +529,51 @@ com.ash.engine.host.StartChecks$Verdict :: public java.util.Optional<com.ash.eng
 com.ash.engine.host.Versions :: public static boolean com.ash.engine.host.Versions.compatible(java.lang.String,java.lang.String)
 com.ash.engine.host.Versions :: public static java.lang.String com.ash.engine.host.Versions.compared(java.lang.String)
 com.ash.engine.host.Versions :: public static java.lang.String com.ash.engine.host.Versions.majorMinor(java.lang.String)
+com.ash.engine.host.process.JavaWorker :: public static final long com.ash.engine.host.process.JavaWorker.GRACE_MILLIS
+com.ash.engine.host.process.JavaWorker :: public static void com.ash.engine.host.process.JavaWorker.serve(com.ash.engine.host.process.JavaWorker$Handler) throws java.io.IOException
+com.ash.engine.host.process.JavaWorker$Handler :: public abstract byte[] com.ash.engine.host.process.JavaWorker$Handler.handle(java.lang.String,byte[],long) throws java.lang.Exception
+com.ash.engine.host.process.JobResult :: public boolean com.ash.engine.host.process.JobResult.ok()
+com.ash.engine.host.process.JobResult :: public boolean com.ash.engine.host.process.JobResult.timedOut()
+com.ash.engine.host.process.JobResult :: public com.ash.engine.host.process.JobResult(int,boolean,java.time.Duration,java.lang.String)
+com.ash.engine.host.process.JobResult :: public final boolean com.ash.engine.host.process.JobResult.equals(java.lang.Object)
+com.ash.engine.host.process.JobResult :: public final int com.ash.engine.host.process.JobResult.hashCode()
+com.ash.engine.host.process.JobResult :: public final java.lang.String com.ash.engine.host.process.JobResult.toString()
+com.ash.engine.host.process.JobResult :: public int com.ash.engine.host.process.JobResult.exitCode()
+com.ash.engine.host.process.JobResult :: public java.lang.String com.ash.engine.host.process.JobResult.tail()
+com.ash.engine.host.process.JobResult :: public java.time.Duration com.ash.engine.host.process.JobResult.took()
+com.ash.engine.host.process.JobSpec :: public com.ash.engine.WorkerSpec$Kind com.ash.engine.host.process.JobSpec.kind()
+com.ash.engine.host.process.JobSpec :: public com.ash.engine.host.process.JobSpec(java.lang.String,com.ash.engine.WorkerSpec$Kind,java.lang.String,java.util.List<java.lang.String>,java.nio.file.Path,java.util.List<java.nio.file.Path>,java.nio.file.Path,java.time.Duration,java.lang.String)
+com.ash.engine.host.process.JobSpec :: public final boolean com.ash.engine.host.process.JobSpec.equals(java.lang.Object)
+com.ash.engine.host.process.JobSpec :: public final int com.ash.engine.host.process.JobSpec.hashCode()
+com.ash.engine.host.process.JobSpec :: public final java.lang.String com.ash.engine.host.process.JobSpec.toString()
+com.ash.engine.host.process.JobSpec :: public java.lang.String com.ash.engine.host.process.JobSpec.entry()
+com.ash.engine.host.process.JobSpec :: public java.lang.String com.ash.engine.host.process.JobSpec.lock()
+com.ash.engine.host.process.JobSpec :: public java.lang.String com.ash.engine.host.process.JobSpec.name()
+com.ash.engine.host.process.JobSpec :: public java.nio.file.Path com.ash.engine.host.process.JobSpec.log()
+com.ash.engine.host.process.JobSpec :: public java.nio.file.Path com.ash.engine.host.process.JobSpec.workDir()
+com.ash.engine.host.process.JobSpec :: public java.time.Duration com.ash.engine.host.process.JobSpec.timeout()
+com.ash.engine.host.process.JobSpec :: public java.util.List<java.lang.String> com.ash.engine.host.process.JobSpec.args()
+com.ash.engine.host.process.JobSpec :: public java.util.List<java.nio.file.Path> com.ash.engine.host.process.JobSpec.path()
+com.ash.engine.host.process.Supervisor :: public boolean com.ash.engine.host.process.Supervisor.running(java.lang.String)
+com.ash.engine.host.process.Supervisor :: public com.ash.engine.Workers com.ash.engine.host.process.Supervisor.workersFor(java.lang.String,java.nio.file.Path)
+com.ash.engine.host.process.Supervisor :: public com.ash.engine.host.process.JobResult com.ash.engine.host.process.Supervisor.job(com.ash.engine.host.process.JobSpec) throws com.ash.engine.EngineException
+com.ash.engine.host.process.Supervisor :: public com.ash.engine.host.process.Supervisor$Os com.ash.engine.host.process.Supervisor.os()
+com.ash.engine.host.process.Supervisor :: public com.ash.engine.host.process.Supervisor(java.nio.file.Path,com.ash.engine.host.process.Supervisor$Os,java.lang.String)
+com.ash.engine.host.process.Supervisor :: public int com.ash.engine.host.process.Supervisor.sweep()
+com.ash.engine.host.process.Supervisor :: public java.lang.String com.ash.engine.host.process.Supervisor.python()
+com.ash.engine.host.process.Supervisor :: public java.lang.String com.ash.engine.host.process.Supervisor.pythonVerdict()
+com.ash.engine.host.process.Supervisor :: public java.util.List<java.lang.String> com.ash.engine.host.process.Supervisor.engines()
+com.ash.engine.host.process.Supervisor :: public java.util.Map<java.lang.String, com.ash.engine.Worker$Status> com.ash.engine.host.process.Supervisor.status(java.lang.String)
+com.ash.engine.host.process.Supervisor :: public java.util.Set<java.lang.String> com.ash.engine.host.process.Supervisor.offers()
+com.ash.engine.host.process.Supervisor :: public long com.ash.engine.host.process.Supervisor.ramBytes()
+com.ash.engine.host.process.Supervisor :: public long com.ash.engine.host.process.Supervisor.ramBytes(java.lang.String)
+com.ash.engine.host.process.Supervisor :: public static final java.lang.String com.ash.engine.host.process.Supervisor.PYTHON_FLOOR
+com.ash.engine.host.process.Supervisor :: public void com.ash.engine.host.process.Supervisor.close()
+com.ash.engine.host.process.Supervisor :: public void com.ash.engine.host.process.Supervisor.stop(java.lang.String)
+com.ash.engine.host.process.Supervisor$Os :: public static com.ash.engine.host.process.Supervisor$Os com.ash.engine.host.process.Supervisor$Os.current()
+com.ash.engine.host.process.Supervisor$Os :: public static com.ash.engine.host.process.Supervisor$Os com.ash.engine.host.process.Supervisor$Os.of(java.lang.String)
+com.ash.engine.host.process.Supervisor$Os :: public static com.ash.engine.host.process.Supervisor$Os com.ash.engine.host.process.Supervisor$Os.valueOf(java.lang.String)
+com.ash.engine.host.process.Supervisor$Os :: public static com.ash.engine.host.process.Supervisor$Os[] com.ash.engine.host.process.Supervisor$Os.values()
+com.ash.engine.host.process.Supervisor$Os :: public static final com.ash.engine.host.process.Supervisor$Os com.ash.engine.host.process.Supervisor$Os.LINUX
+com.ash.engine.host.process.Supervisor$Os :: public static final com.ash.engine.host.process.Supervisor$Os com.ash.engine.host.process.Supervisor$Os.MAC
+com.ash.engine.host.process.Supervisor$Os :: public static final com.ash.engine.host.process.Supervisor$Os com.ash.engine.host.process.Supervisor$Os.WINDOWS
