@@ -5,7 +5,7 @@ summary: >-
   The engine contract of the Drishti family: a small JDK-only API an engine implements, a kit (TCK) that proves an engine keeps it with
   a JDK and nothing else, and the delivery a host shares (one loader per engine JAR, discovery, the compatibility rule in words).
   An engine is a pure, deterministic, explained function from contract tables to tables, built and certified without any host.
-status: 0.1.0-SNAPSHOT, milestone E0/E1 of combined i8; engine-api 0.x until three engines pass (EN-27); not released
+status: 0.2.0-SNAPSHOT, milestone E0/E1 of combined i8; engine-api 0.x until three engines pass (EN-27); not released
 coordinates: {groupId: com.ash.engine, package: com.ash.engine (API), com.ash.engine.host, com.ash.engine.tck, bom: com.ash.engine:engine-bom}
 java: 21
 modules: [engine-api, engine-host, engine-inputs-files, engine-tck, engine-cli, engine-sample, engine-guards, engine-bom]
@@ -45,8 +45,8 @@ Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)
 ## The kit
 
 ```text
-java -jar engine-tck-0.1.0-SNAPSHOT-cli.jar tck run   --engine engine-sample-0.1.0-SNAPSHOT.jar --cases engine-sample/tck/cases --out target/kit
-java -jar engine-tck-0.1.0-SNAPSHOT-cli.jar tck bench --engine engine-sample-0.1.0-SNAPSHOT.jar --cases engine-sample/tck/cases --out target/bench.jsonl
+java -jar engine-tck-0.2.0-SNAPSHOT-cli.jar tck run   --engine engine-sample-0.2.0-SNAPSHOT.jar --cases engine-sample/tck/cases --out target/kit
+java -jar engine-tck-0.2.0-SNAPSHOT-cli.jar tck bench --engine engine-sample-0.2.0-SNAPSHOT.jar --cases engine-sample/tck/cases --out target/bench.jsonl
 ```
 
 It needs a JDK 21 and nothing else: no host, no network, no Drishti artifact. It opens the JAR through the same `EngineJarLoader` a host
