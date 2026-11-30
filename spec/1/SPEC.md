@@ -737,7 +737,10 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
    twice the declared cancel-latency plus 50 ms. [K]
 4. `resume()` returns to `RUNNING`; nothing is lost, and the same request gets the same answer, bit for bit. [K]
 5. `shutdown()` closes every session first (the host's duty), then releases everything. It is allowed in any state, also after a failed
-   `init`, and is idempotent. After it no thread of the engine runs and no file of the engine remains under `workDir()`. [K]
+   `init`, and is idempotent. Before it the host stops new requests, waits a bounded time for the calls in flight (the cancel latency,
+   then a cancel, then the cancel latency again) and closes only the sessions no call holds; a session a call still holds, or one still
+   opening, is **abandoned** (`Sessions.abandon`): it is closed when that call (or open) ends, never under it, and the memory the host
+   mapped for it stays mapped (**pinned**, shown by the host) until then or until the node exits. After it no thread of the engine runs and no file of the engine remains under `workDir()`. [K]
 6. An illegal call (`start` on `NEW`, `resume` on `RUNNING`, `init` twice, anything after `SHUTDOWN` but `shutdown`) is refused by the host as
    `ENG-5020` (`REFUSED`) and changes nothing. A request or a session on a `SUSPENDED` instance is refused as `ENG-5023` (`REFUSED`) with
    the word "suspended" and, when given, the reason (an administrator's, a licence's or a version's). The engine is not asked.
@@ -796,7 +799,7 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
 The host's call into the engine is the boundary for errors: any exception other than `EngineException`, a linkage error and a stack
 overflow fail that call only (`ENG-9000`); an out-of-memory error or another error of the virtual machine **quarantines** the instance
 (`ENG-5027`): it is `FAILED` with the words, every later request is refused with `ENG-5027`, its sessions are abandoned (never closed:
-a call may still run on them), and only a new instance (an administrator's start or a node restart) serves again.
+a call may still run on them; `EngineInstance.onQuarantine` is the host's one hook for it, 7.1 rule 5), and only a new instance (an administrator's start or a node restart) serves again.
 
 ### 7.4 Health
 
@@ -1922,7 +1925,9 @@ Normative. Where this section and an earlier one differ, this one wins and the e
    image, never a path, and cannot reach another key. One builder per key on a server (others wait); a file found after a restart, an
    eviction or on another node with the same storage is mapped, never built again. The host leases an image to each session that found
    or built it and ends the lease when the session closes; an image no session leases is released and deleted once a newer image of
-   the same snapshot and name exists, or while the folder is over its byte limit (`limits.disk-gb`). A view read after its lease ended
+   the same snapshot and name exists, or while the folder is over its byte limit (`limits.disk-gb`). An image a session leases is
+   never unmapped: when the host closes its images while a call of an abandoned session still reads one (7.1 rule 5), that image is
+   pinned (mapped, its file kept) until the session's leases end or the node exits. A view read after its lease ended
    refuses with `ENG-5024`, never crashes. An engine keeps nothing of an image beyond its session; a session's heap holds the skeleton
    it decodes from the image's byte parts only. [K: `image`, an answer equal whether its image was found or built]
 

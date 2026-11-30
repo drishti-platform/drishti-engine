@@ -56,6 +56,10 @@ import java.util.function.Function;
  *   <li><b>Leased.</b> Each session that found or built an image leases it; {@link #release} ends a closed session's leases. An image no
  *       session leases is unmapped and its file deleted once a newer image of the same snapshot and name exists (its key is no longer
  *       current) or the folder is over its byte limit. A view read after its lease ended refuses ({@code ENG-5024}).</li>
+ *   <li><b>Never unmapped under a reader.</b> Every unmap (a sweep, a purge, {@link #close}) takes only an image no session leases,
+ *       checked under the image's own lock against a new lease. At {@link #close} an image a session still leases (a call of an abandoned
+ *       session reads it) is <b>pinned</b>: it stays mapped, and its file stays, until that session's leases end ({@link #release}), or
+ *       the node exits (review D1, owner Q1); {@link #pinnedBytes} says how much.</li>
  *   <li><b>One format.</b> {@link ImageFile}: little-endian, each part 64-byte aligned, a part of float32 or float64 rows one contiguous
  *       row-major buffer (a fixed-size list's child buffer), a header after the parts; a vector part mapped in pieces of whole rows.</li>
  * </ul>
@@ -119,6 +123,8 @@ public final class KeptImages implements Kept, AutoCloseable {
         final Set<Session> readers = ConcurrentHashMap.newKeySet();
         volatile boolean released;
         volatile boolean superseded;
+        /** Closed while a session leased it: unmapped when the last lease ends. */
+        volatile boolean pinned;
 
         Entry(String digest, String group, Path file, ImageFile.Mapped mapped) {
             this.digest = digest;
@@ -143,11 +149,20 @@ public final class KeptImages implements Kept, AutoCloseable {
     public Optional<Image> find(Session session, String name) throws EngineException {
         Keyed k = keyed(session);
         String digest = digest(k, name);
-        Entry e = entries.get(digest);
-        if (e == null) {
-            e = openFile(k, name, digest);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            Entry e = entries.get(digest);
+            if (e == null) {
+                e = openFile(k, name, digest);
+            }
+            if (e == null) {
+                return Optional.empty();
+            }
+            Image img = lease(e, session, name);
+            if (img != null) {
+                return Optional.of(img);
+            }                                                           // dropped between the look-up and the lease: mapped again
         }
-        return e == null ? Optional.empty() : Optional.of(lease(e, session, name));
+        throw new EngineException("ENG-2010", Kind.UNAVAILABLE, "the kept image " + name + " was released while it was leased; ask again");
     }
 
     @Override
@@ -168,7 +183,15 @@ public final class KeptImages implements Kept, AutoCloseable {
                         throw new EngineException("ENG-9000", Kind.FAILED, "the kept image " + name + " was written but cannot be read back");
                     }
                 }
-                return lease(e, session, name);
+                Image img = lease(e, session, name);
+                if (img == null) {                                      // dropped between the look-up and the lease: mapped again
+                    e = openFile(k, name, digest);
+                    img = e == null ? null : lease(e, session, name);
+                }
+                if (img == null) {
+                    throw new EngineException("ENG-2010", Kind.UNAVAILABLE, "the kept image " + name + " was released while it was leased; ask again");
+                }
+                return img;
             } finally {
                 building.remove(digest, lock);
             }
@@ -198,11 +221,19 @@ public final class KeptImages implements Kept, AutoCloseable {
         return entries.values().stream().mapToLong(e -> e.size).sum();
     }
 
+    /**
+     * Bytes of the images pinned: closed ({@link #close}) while a session leased them, so mapped until that session's leases end or the
+     * node exits (Admin's engine card shows them).
+     */
+    public long pinnedBytes() {
+        return entries.values().stream().filter(e -> e.pinned).mapToLong(e -> e.size).sum();
+    }
+
     /** Releases and deletes every image no session leases (Admin's purge); returns how many. */
     public int purge() {
         int n = 0;
         for (Entry e : List.copyOf(entries.values())) {
-            if (e.readers.isEmpty() && drop(e, true)) {
+            if (drop(e, !e.pinned)) {
                 n++;
             }
         }
@@ -239,8 +270,14 @@ public final class KeptImages implements Kept, AutoCloseable {
         return t.length() > 80 ? t.substring(0, 80) : t;
     }
 
+    /** The image leased to {@code session}; null when it was dropped meanwhile (the caller maps it again). */
     private Image lease(Entry e, Session session, String name) {
-        e.readers.add(session);
+        synchronized (e) {                                              // against drop: never a reader of an unmapped image
+            if (e.released) {
+                return null;
+            }
+            e.readers.add(session);
+        }
         return new Image() {
             @Override
             public String name() {
@@ -328,10 +365,19 @@ public final class KeptImages implements Kept, AutoCloseable {
         }
     }
 
-    /** Drops what no session leases and is no longer current, then the oldest unleased while over the limit. */
+    /**
+     * Drops what no session leases and is no longer current, then the oldest unleased while over the limit; once closed, every image no
+     * session leases any more (a pinned image whose last reader ended), its file kept.
+     */
     private void sweep() {
+        if (closed) {
+            for (Entry e : List.copyOf(entries.values())) {
+                drop(e, false);
+            }
+            return;
+        }
         for (Entry e : List.copyOf(entries.values())) {
-            if (e.superseded && e.readers.isEmpty()) {
+            if (e.superseded) {
                 drop(e, true);
             }
         }
@@ -341,18 +387,24 @@ public final class KeptImages implements Kept, AutoCloseable {
                 if (total <= limitBytes) {
                     break;
                 }
-                if (e.readers.isEmpty() && drop(e, true)) {
+                if (drop(e, true)) {
                     total -= e.size;
                 }
             }
         }
     }
 
+    /**
+     * Unmaps {@code e} (and deletes its file when {@code delete}) only when no session leases it: the one place an image is unmapped,
+     * checked under the image's lock so no lease is taken between the check and the unmap. False when a session leases it or it is gone.
+     */
     private boolean drop(Entry e, boolean delete) {
-        if (!entries.remove(e.digest, e)) {
-            return false;
+        synchronized (e) {
+            if (!e.readers.isEmpty() || !entries.remove(e.digest, e)) {
+                return false;
+            }
+            e.released = true;                                          // views refuse from here (ENG-5024), then the pages go
         }
-        e.released = true;                                              // views refuse from here (ENG-5024), then the pages go
         e.mapped.release();
         if (delete) {
             try {
@@ -364,12 +416,18 @@ public final class KeptImages implements Kept, AutoCloseable {
         return true;
     }
 
-    /** Unmaps every image (the files stay: the next start finds them). */
+    /**
+     * Unmaps every image no session leases (the files stay: the next start finds them); an image a session still leases (its call goes on
+     * after a switch-off or a quarantine) is pinned: unmapped when that session's leases end ({@link #release}), never under the call.
+     */
     @Override
     public void close() {
         closed = true;
         for (Entry e : List.copyOf(entries.values())) {
-            drop(e, false);
+            if (!drop(e, false)) {
+                e.pinned = true;
+            }
         }
+        sweep();                                                        // a reader that ended meanwhile: unmapped now
     }
 }

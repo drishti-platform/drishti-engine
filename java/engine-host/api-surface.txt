@@ -241,6 +241,7 @@ com.ash.engine.host.EngineInstance :: public synchronized void com.ash.engine.ho
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.admit() throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.boot(com.ash.engine.EngineContext) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.close()
+com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.onQuarantine(java.lang.Runnable)
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.suspend(java.lang.String,java.time.Duration,java.lang.Runnable) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineJar :: public com.ash.engine.Engine com.ash.engine.host.EngineJar.create(com.ash.engine.host.EngineJar$Registered) throws java.lang.ReflectiveOperationException
 com.ash.engine.host.EngineJar :: public com.ash.engine.host.EngineJarLoader com.ash.engine.host.EngineJar.loader()
@@ -400,6 +401,7 @@ com.ash.engine.host.KeptImages :: public int com.ash.engine.host.KeptImages.purg
 com.ash.engine.host.KeptImages :: public java.util.List<com.ash.engine.host.KeptImages$Listed> com.ash.engine.host.KeptImages.list()
 com.ash.engine.host.KeptImages :: public java.util.Optional<com.ash.engine.Image> com.ash.engine.host.KeptImages.find(com.ash.engine.Session,java.lang.String) throws com.ash.engine.EngineException
 com.ash.engine.host.KeptImages :: public long com.ash.engine.host.KeptImages.bytes()
+com.ash.engine.host.KeptImages :: public long com.ash.engine.host.KeptImages.pinnedBytes()
 com.ash.engine.host.KeptImages :: public static java.lang.String com.ash.engine.host.KeptImages.safe(java.lang.String)
 com.ash.engine.host.KeptImages :: public void com.ash.engine.host.KeptImages.close()
 com.ash.engine.host.KeptImages :: public void com.ash.engine.host.KeptImages.release(com.ash.engine.Session)
@@ -457,18 +459,22 @@ com.ash.engine.host.Provided :: public java.lang.String com.ash.engine.host.Prov
 com.ash.engine.host.Provided :: public java.lang.String com.ash.engine.host.Provided.tools()
 com.ash.engine.host.Provided :: public static com.ash.engine.host.Provided com.ash.engine.host.Provided.of(java.lang.String,java.lang.String,java.lang.String)
 com.ash.engine.host.Sessions :: public boolean com.ash.engine.host.Sessions.discard(com.ash.engine.Session)
+com.ash.engine.host.Sessions :: public boolean com.ash.engine.host.Sessions.drain(java.time.Duration)
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control,java.time.Duration) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions$Lease com.ash.engine.host.Sessions.lease(com.ash.engine.host.Sessions$Key,com.ash.engine.Control,java.time.Duration,boolean) throws com.ash.engine.EngineException
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>,java.util.function.Consumer<com.ash.engine.host.Sessions$Key>)
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>)
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>,java.util.function.Consumer<com.ash.engine.host.Sessions$Key>)
+com.ash.engine.host.Sessions :: public int com.ash.engine.host.Sessions.abandon()
 com.ash.engine.host.Sessions :: public static final int com.ash.engine.host.Sessions.DEFAULT_VIEWERS
 com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.isStale(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.servesStale(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized com.ash.engine.Inputs com.ash.engine.host.Sessions.inputsOf(com.ash.engine.Session)
 com.ash.engine.host.Sessions :: public synchronized com.ash.engine.Inputs com.ash.engine.host.Sessions.inputsOf(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized com.ash.engine.host.Sessions$Key com.ash.engine.host.Sessions.keyOf(com.ash.engine.Session)
+com.ash.engine.host.Sessions :: public synchronized int com.ash.engine.host.Sessions.abandoned()
+com.ash.engine.host.Sessions :: public synchronized int com.ash.engine.host.Sessions.inUse()
 com.ash.engine.host.Sessions :: public synchronized java.util.List<com.ash.engine.host.Sessions$Key> com.ash.engine.host.Sessions.keys()
 com.ash.engine.host.Sessions :: public synchronized java.util.List<com.ash.engine.host.Sessions$State> com.ash.engine.host.Sessions.states()
 com.ash.engine.host.Sessions :: public synchronized long com.ash.engine.host.Sessions.memoryBytes()

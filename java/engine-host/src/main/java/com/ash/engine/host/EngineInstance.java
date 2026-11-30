@@ -53,6 +53,7 @@ public final class EngineInstance implements AutoCloseable {
     private volatile String failure;
     private volatile String reason;
     private volatile boolean quarantined;
+    private volatile Runnable onQuarantine = () -> { };
 
     public EngineInstance(String id, Engine engine, ClassLoader loader) {
         this.id = id;
@@ -72,6 +73,15 @@ public final class EngineInstance implements AutoCloseable {
     /** True when an error of the virtual machine in a call quarantined the instance ({@code ENG-5027}); a new instance is the way back. */
     public boolean quarantined() {
         return quarantined;
+    }
+
+    /**
+     * The host's one hook at a quarantine (review D1, D4): run once, on the thread that met the error, after the instance is FAILED. The
+     * host abandons the instance's sessions there ({@link Sessions#abandon}: a session a call holds closes when that call ends, so nothing
+     * it maps is unmapped under the call) and releases what it reserved for the engine. A hook that throws is ignored.
+     */
+    public void onQuarantine(Runnable hook) {
+        onQuarantine = hook == null ? () -> { } : hook;
     }
 
     /** Why the instance is suspended (the administrator's or the licence's words), null when it is not. */
@@ -292,7 +302,7 @@ public final class EngineInstance implements AutoCloseable {
     /**
      * An error of the virtual machine met at the boundary. A stack overflow is the call's alone. Anything else (out of memory, an internal
      * error) leaves the engine's state untrustworthy: the instance is quarantined, FAILED with the words, and refuses every later request.
-     * Its sessions are the host's to abandon (never to close: a call may still run on them).
+     * Its sessions are the host's to abandon (never to close: a call may still run on them): the host's {@link #onQuarantine} hook.
      */
     private EngineException contain(VirtualMachineError e) {
         if (e instanceof StackOverflowError) {
@@ -300,15 +310,24 @@ public final class EngineInstance implements AutoCloseable {
         }
         String words = (e instanceof OutOfMemoryError ? "out of memory" : "an error of the virtual machine (" + e.getClass().getSimpleName() + ")")
                 + " in a call: quarantined; start it again or restart the node";
-        if (state != LifecycleState.SHUTDOWN) {
+        boolean first = false;
+        if (state != LifecycleState.SHUTDOWN && !quarantined) {         // no lock: the thread may meet the error under any monitor
             failure = words;
             quarantined = true;
             state = LifecycleState.FAILED;
+            first = true;                                               // two threads at once may both run the hook: abandon is idempotent
+        }
+        if (first) {
+            try {
+                onQuarantine.run();                                     // the host abandons the sessions (never closes them under a call)
+            } catch (RuntimeException | Error x) {
+                // the quarantine stands; the host's own words say what it could not release
+            }
         }
         return new EngineException("ENG-5027", Kind.UNAVAILABLE, id + " is quarantined: " + words, Map.of(), e);
     }
 
-    /** Any state to SHUTDOWN (sessions are the caller's to close first); harmless twice. */
+    /** Any state to SHUTDOWN (sessions are the caller's to abandon first: {@link Sessions#abandon}); harmless twice. */
     public synchronized void shutdown() {
         if (state == LifecycleState.SHUTDOWN) {
             return;

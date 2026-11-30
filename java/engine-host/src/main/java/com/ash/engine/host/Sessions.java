@@ -44,6 +44,9 @@ import java.util.function.Function;
  *       "preparing" with the stage the engine last named (7.2 rule 5) while the open goes on; the next ask finds it opening or ready.</li>
  *   <li><b>Stale</b> (an input moved): the session keeps answering new requests, each lease saying so ({@link Lease#note}), while its
  *       successor opens; when the successor is ready the host swaps and closes the stale one after its last call (7.2 rule 4).</li>
+ *   <li><b>Abandoned</b> (a switch-off, a quarantine: {@link #abandon}): no new lease; a session no call holds closes at once; a session a
+ *       call holds (or one still opening) is abandoned: it closes when its last call ends (or its open ends), never under the call, so the
+ *       images it leases stay mapped (pinned) until then (review D1, owner Q1). {@link #drain} waits a bounded time for the calls first.</li>
  * </ul>
  */
 public final class Sessions implements AutoCloseable {
@@ -257,20 +260,21 @@ public final class Sessions implements AutoCloseable {
                 Session s = instance.session(e.key.snapshot(), e.inputs, e.control);
                 e.session = s;
                 e.opened.complete(s);
-                if (before != null) {
-                    synchronized (this) {
-                        if (open.get(e.key) == before && before.successor == e && !e.held) {
-                            swap(before, e);
-                        }
+                synchronized (this) {
+                    if (before != null && open.get(e.key) == before && before.successor == e && !e.held) {
+                        swap(before, e);
                     }
-                    sweep();
+                    notifyAll();                                        // an open in flight ended (drain)
                 }
+                sweep();                                                // abandoned while it opened: closed now unless a call holds it
             } catch (EngineException | RuntimeException x) {
                 synchronized (this) {
                     open.remove(e.key, e);
+                    retiring.remove(e);
                     if (before != null && before.successor == e) {
                         before.successor = null;                         // the next ask tries again
                     }
+                    notifyAll();
                 }
                 e.opened.completeExceptionally(x);
             }
@@ -286,6 +290,7 @@ public final class Sessions implements AutoCloseable {
     private void release(Entry e) {
         synchronized (this) {
             e.inUse--;
+            notifyAll();                                                // a call ended (drain)
         }
         sweep();
         evict();
@@ -533,28 +538,79 @@ public final class Sessions implements AutoCloseable {
         closed.accept(e.key);
     }
 
-    /** Closes every session; calls in flight should have been cancelled first. */
-    @Override
-    public void close() {
-        List<Entry> all = new ArrayList<>();
+    /**
+     * Calls holding a session now, and opens in progress (each is engine code that may read what the host maps for the session).
+     */
+    public synchronized int inUse() {
+        int n = 0;
+        for (Entry e : open.values()) {
+            n += busy(e);
+            if (e.successor != null) {
+                n += busy(e.successor);
+            }
+        }
+        for (Entry e : retiring) {
+            n += busy(e);
+        }
+        return n;
+    }
+
+    private static int busy(Entry e) {
+        return e.inUse + (e.ready() ? 0 : 1);
+    }
+
+    /**
+     * Waits at most {@code bound} until no call holds a session and no open is in progress; true when none does (the sessions may then
+     * close at once), false when the bound passed first (they are abandoned by {@link #abandon}, never closed under a call).
+     */
+    public boolean drain(Duration bound) {
+        long end = System.nanoTime() + Math.max(0, bound == null ? 0 : bound.toNanos());
+        synchronized (this) {
+            while (inUse() > 0) {
+                long left = end - System.nanoTime();
+                if (left <= 0) {
+                    return false;
+                }
+                try {
+                    TimeUnit.NANOSECONDS.timedWait(this, Math.min(left, 50_000_000L));
+                } catch (InterruptedException x) {
+                    Thread.currentThread().interrupt();
+                    return inUse() == 0;
+                }
+            }
+            return true;
+        }
+    }
+
+    /**
+     * Stops the pool (no new lease, {@code ENG-5020}) and closes every session no call holds; a session a call holds, or one still opening,
+     * is abandoned: it closes when its last call (or its open) ends, never under a call, so what it leases stays mapped until then (review
+     * D1, owner Q1). The switch-off, a quarantine and the end of the host all come here. Returns how many sessions wait to close.
+     */
+    public int abandon() {
         synchronized (this) {
             shut = true;
-            open.values().forEach(e -> {
-                if (e.session != null) {
-                    all.add(e);
+            for (Entry e : open.values()) {
+                retiring.add(e);
+                if (e.successor != null) {
+                    retiring.add(e.successor);
+                    e.successor = null;
                 }
-                if (e.successor != null && e.successor.session != null) {
-                    all.add(e.successor);
-                }
-            });
-            retiring.forEach(e -> {
-                if (e.session != null) {
-                    all.add(e);
-                }
-            });
+            }
             open.clear();
-            retiring.clear();
         }
-        all.forEach(this::quietClose);
+        sweep();
+        return abandoned();
+    }
+
+    /** Sessions abandoned by {@link #abandon} and not closed yet: each a call (or an open) still holds. Zero before the pool is shut. */
+    public synchronized int abandoned() {
+        return shut ? retiring.size() : 0;
+    }
+
+    /** As {@link #abandon}: closes every session no call holds; one a call holds closes when the call ends. */
+    @Override
+    public void close() {
+        abandon();
     }
 }
