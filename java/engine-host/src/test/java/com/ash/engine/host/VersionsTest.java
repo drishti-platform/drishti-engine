@@ -38,4 +38,16 @@ class VersionsTest {
         assertThat(Versions.compatible("0.1", "0.2")).isFalse();
         assertThat(Versions.compatible("0.9.2", "0.9.1")).isTrue();
     }
+
+    @Test
+    void apiZeroPointOnePointOneRunsZeroPointOneAndAnOlderHostRefusesIt() {
+        assertThat(Versions.compatible("0.1.1", "0.1")).isTrue();
+        assertThat(Versions.compatible("0.1.1", "0.1.1")).isTrue();
+        assertThat(Versions.compatible("0.1", "0.1.1")).isFalse();
+        assertThat(Versions.compatible("0.1.1", "0.2")).isFalse();
+        assertThat(Versions.compared("0.1.1")).isEqualTo("0.1.1");
+        assertThat(Versions.compared("0.1")).isEqualTo("0.1");
+        assertThat(Versions.compared("0.1.0")).isEqualTo("0.1");
+        assertThat(Versions.compared("1.4.2")).isEqualTo("1.4");
+    }
 }

@@ -71,4 +71,13 @@ class DescriptorsTest {
         Descriptor e = Descriptors.parse(MINIMAL.replace("b: { type: number, default: 0, label: B }", "b: { type: number, default: 0 }"));
         assertThat(Descriptors.problems(e)).anyMatch(p -> p.contains("params.b has no label"));
     }
+
+    @Test
+    void apiNamesMajorMinorOrAPatchBelowOne() {
+        assertThat(EngineApi.VERSION).isEqualTo("0.1.1");
+        assertThat(Descriptors.parse(MINIMAL.replace("api: \"0.1\"", "api: \"0.1.1\"")).api()).isEqualTo("0.1.1");
+        assertThat(Descriptors.parse(MINIMAL).api()).isEqualTo("0.1");
+        assertThatThrownBy(() -> Descriptors.parse(MINIMAL.replace("api: \"0.1\"", "api: \"0.1.1.1\""))).hasMessageContaining("ENG-1001")
+                .hasMessageContaining("api");
+    }
 }
