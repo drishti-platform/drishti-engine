@@ -207,7 +207,8 @@ class AbandonedCallsTest {
             reader.end();
             assertThat(mapper.released.get()).isZero();
             call.close();
-            assertThat(s.keys()).doesNotContain(key("2026-09-28"));     // evicted once the call ended
+            s.lease(key("2026-09-30"), HostControl.open()).close();   // the next use evicts it: no call holds it now
+            assertThat(s.keys()).doesNotContain(key("2026-09-28"));
             assertThat(k.list()).singleElement().satisfies(l -> assertThat(l.leases()).isZero());
         }
         k.close();
