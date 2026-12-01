@@ -59,12 +59,14 @@ public final class ExplainCheck {
         int workbooks;
         int names;
         int namesEqual;
+        int rows;
 
         public int cells() { return cells; }
         public int steps() { return steps; }
         public int opaque() { return opaque; }
         public int names() { return names; }
         public int namesEqual() { return namesEqual; }
+        public int rows() { return rows; }
     }
 
     private final KitHost host;
@@ -233,24 +235,80 @@ public final class ExplainCheck {
             }
             FormulaEvaluator ev = wb.getCreationHelper().createFormulaEvaluator();
             int names = 0;
+            int found = 0;
             for (Table t : base.answer().tables()) {
-                if (t.rows() == 0) {
+                boolean measures = t.schema().columns().stream().anyMatch(ColumnSchema::measure);
+                if (t.rows() == 0 || !measures) {
                     continue;
                 }
+                String output = t.schema().name();
+                Descriptor.Output out = d.output(output);
+                List<String> keys = out == null ? List.of() : out.key();
+                Map<String, String> key = new TreeMap<>();
+                for (String k : keys) {
+                    String kn = Cell.keyName(output, k);
+                    Name n = wb.getName(kn);
+                    if (n == null) {
+                        return Result.fail("explain", c.name(), "workbook", "no defined name " + kn + " (8.3 rule 5: the workbook says by key which row its names are)");
+                    }
+                    org.apache.poi.ss.usermodel.Cell cell = cellOf(wb, n);
+                    String text = switch (cell == null ? CellType.BLANK : cell.getCellType()) {
+                        case STRING -> cell.getStringCellValue();
+                        case NUMERIC -> cell.getNumericCellValue() == Math.rint(cell.getNumericCellValue())
+                                ? Long.toString((long) cell.getNumericCellValue()) : null;
+                        case BOOLEAN -> Boolean.toString(cell.getBooleanCellValue());
+                        default -> null;
+                    };
+                    if (text == null) {
+                        return Result.fail("explain", c.name(), "workbook", kn + " is a value, as text");
+                    }
+                    key.put(k, text);
+                }
+                int row = -1;
+                if (keys.isEmpty()) {
+                    if (t.rows() != 1) {
+                        return Result.fail("explain", c.name(), "workbook", output + " has no key and " + t.rows() + " rows: the workbook cannot say which row it names");
+                    }
+                    row = 0;
+                } else {
+                    for (int q = 0; q < t.rows() && row < 0; q++) {
+                        final int rr = q;
+                        if (key.entrySet().stream().allMatch(en -> en.getValue().equals(Cell.keyText(t.value(en.getKey(), rr))))) {
+                            row = q;
+                        }
+                    }
+                }
+                if (row < 0) {
+                    return Result.fail("explain", c.name(), "workbook", "the workbook names the row " + key + ", which the answer does not have");
+                }
+                final int named = row;
+                boolean any = t.schema().columns().stream().anyMatch(col -> col.measure() && !t.isNull(col.name(), named));
+                if (!any) {
+                    boolean other = false;
+                    for (int q = 0; q < t.rows(); q++) {
+                        for (ColumnSchema col : t.schema().columns()) {
+                            other |= col.measure() && !t.isNull(col.name(), q);
+                        }
+                    }
+                    if (other) {
+                        return Result.fail("explain", c.name(), "workbook", "the workbook names the row " + key + ", which has no figure; name a row that has one");
+                    }
+                }
+                found++;
+                counts.rows++;
                 for (ColumnSchema col : t.schema().columns()) {
-                    if (!col.measure() || t.isNull(col.name(), 0)) {
+                    if (!col.measure() || t.isNull(col.name(), row)) {
                         continue;
                     }
-                    String name = ("OUT_" + t.schema().name() + "_" + col.name()).toUpperCase().replace('-', '_');
+                    String name = Cell.outName(output, col.name());
                     Name n = wb.getName(name);
                     if (n == null) {
                         return Result.fail("explain", c.name(), "workbook", "no defined name " + name);
                     }
-                    CellReference ref = new AreaReference(n.getRefersToFormula(), wb.getSpreadsheetVersion()).getFirstCell();
-                    org.apache.poi.ss.usermodel.Cell cell = wb.getSheet(ref.getSheetName()).getRow(ref.getRow()).getCell(ref.getCol());
-                    double cached = cell.getCellType() == CellType.FORMULA ? cell.getNumericCellValue() : cell.getNumericCellValue();
+                    org.apache.poi.ss.usermodel.Cell cell = cellOf(wb, n);
+                    double cached = cell.getNumericCellValue();
                     double recalculated = cell.getCellType() == CellType.FORMULA ? ev.evaluate(cell).getNumberValue() : cached;
-                    double engine = ((Number) t.value(col.name(), 0)).doubleValue();
+                    double engine = ((Number) t.value(col.name(), row)).doubleValue();
                     counts.names++;
                     names++;
                     if (!close(recalculated, engine, 1e-9)) {
@@ -262,8 +320,14 @@ public final class ExplainCheck {
                     counts.namesEqual++;
                 }
             }
-            return Result.ok("explain", c.name(), "workbook", names + " defined names recalculated by Apache POI, all equal");
+            return Result.ok("explain", c.name(), "workbook", names + " defined names recalculated by Apache POI, all equal; " + found + " rows found by key");
         }
+    }
+
+    private static org.apache.poi.ss.usermodel.Cell cellOf(XSSFWorkbook wb, Name n) {
+        CellReference ref = new AreaReference(n.getRefersToFormula(), wb.getSpreadsheetVersion()).getFirstCell();
+        Row row = wb.getSheet(ref.getSheetName()).getRow(ref.getRow());
+        return row == null ? null : row.getCell(ref.getCol());
     }
 
     private static boolean close(double a, double b, double rel) {
