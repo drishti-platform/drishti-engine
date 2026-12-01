@@ -46,6 +46,16 @@ class ScanSplitTest {
     }
 
     @Test
+    void heapSizingAndSystemTempFilesAreFindings() throws Exception {
+        Path out = compile("Greedy", "public class Greedy { long a() { return Runtime.getRuntime().maxMemory(); } long b() { return Runtime.getRuntime().freeMemory(); }"
+                + " void c() throws Exception { java.nio.file.Files.createTempFile(\"x\", \"y\"); java.nio.file.Files.createTempDirectory(\"z\"); java.io.File.createTempFile(\"p\", \"q\"); } }");
+        Result det = of(Delivery.scanFolder(out), "deterministic");
+        assertThat(det.ok()).isFalse();
+        assertThat(det.words()).contains("java.lang.Runtime.maxMemory", "java.lang.Runtime.freeMemory", "sizes itself from the host's heap",
+                "java.nio.file.Files.createTempFile", "java.nio.file.Files.createTempDirectory", "java.io.File.createTempFile", "outside the host's work folder");
+    }
+
+    @Test
     void containedDeterministicAndStaticStateAreThreeResults() throws Exception {
         Path out = compile("Bad", "public class Bad { static int n; Object a() { return System.getProperty(\"x\"); } void b() { new Thread(() -> { }); } }");
         List<Result> r = Delivery.scanFolder(out);
