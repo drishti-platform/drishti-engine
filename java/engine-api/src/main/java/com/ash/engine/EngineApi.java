@@ -19,17 +19,29 @@ package com.ash.engine;
 public final class EngineApi {
 
     /**
-     * {@code major.minor}, or {@code major.minor.patch} below 1.0, where the minor counts as the major and the patch as the minor (section
-     * 17.5). 0.1.1 adds {@code EngineBase}, {@code Health}'s roll-up, {@link Columns}, {@code length} and the views of {@link VectorViews},
-     * the worker seam ({@link EngineContext#workers()}, {@link Workers}, {@link Worker}, {@link WorkerSpec}) and {@link Session#trim} to
-     * 0.1; an engine that uses none of them may keep {@code api: "0.1"} and runs on both hosts. 0.2 removes {@link Batch} and
-     * {@link VectorSink}.
+     * The artefact's version without {@code -SNAPSHOT}: the engine API version is the version of this artefact (read from
+     * {@code META-INF/drishti-engine/engine-api.properties}, filled at build time). {@code major.minor}, or {@code major.minor.patch} below
+     * 1.0, where the minor counts as the major and the patch as the minor (section 17.5). 0.1.1 adds {@code EngineBase}, {@code Health}'s
+     * roll-up, {@link Columns}, {@code length} and the views of {@link VectorViews}, the worker seam ({@link EngineContext#workers()},
+     * {@link Workers}, {@link Worker}, {@link WorkerSpec}) and {@link Session#trim} to 0.1; the kit proves from
+     * {@code META-INF/drishti-engine/api-since.txt} that a descriptor's {@code api} is not lower than what its classes use. 0.2 removes
+     * {@link Batch} and {@link VectorSink}.
      */
-    public static final String VERSION = "0.1.1";
+    public static final String VERSION = read();
 
     /** The descriptor format this API reads ({@code engine: 1}). */
     public static final int FORMAT = 1;
 
     private EngineApi() {
+    }
+
+    private static String read() {
+        try (java.io.InputStream in = EngineApi.class.getResourceAsStream("/META-INF/drishti-engine/engine-api.properties")) {
+            java.util.Properties p = new java.util.Properties();
+            p.load(in);
+            return p.getProperty("version").trim().split("-", 2)[0];
+        } catch (java.io.IOException | RuntimeException e) {
+            throw new IllegalStateException("the engine API version is not in the engine-api artefact: " + e, e);
+        }
     }
 }

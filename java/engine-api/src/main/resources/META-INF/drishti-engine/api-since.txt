@@ -1,0 +1,12 @@
+# The engine API version that added a type or a member: "<type>" or "<type> <member name>", then the version. The kit reads it to prove a
+# descriptor's api is not lower than what the JAR's classes use. Entries are only added (a release adds its own); never edited.
+com.ash.engine.EngineBase 0.1.1
+com.ash.engine.Columns 0.1.1
+com.ash.engine.Workers 0.1.1
+com.ash.engine.Worker 0.1.1
+com.ash.engine.WorkerSpec 0.1.1
+com.ash.engine.Session trim 0.1.1
+com.ash.engine.EngineContext workers 0.1.1
+com.ash.engine.VectorViews indexed 0.1.1
+com.ash.engine.DoubleVectors length 0.1.1
+com.ash.engine.FloatVectors length 0.1.1
