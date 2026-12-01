@@ -65,7 +65,7 @@ public final class Lifecycles implements AutoCloseable {
             this.late = late;
         }
 
-        void run() {
+        void run(Runnable release) {
             T value = null;
             Throwable failure = null;
             try {
@@ -78,6 +78,7 @@ public final class Lifecycles implements AutoCloseable {
                 done = true;
                 wasLate = gaveUp;
             }
+            release.run();                                              // the gate is free before the waiter wakes: a call right after this one is taken
             if (!wasLate) {
                 if (failure == null) {
                     result.complete(value);
@@ -125,14 +126,18 @@ public final class Lifecycles implements AutoCloseable {
                 return;                                                 // the gate was closed
             }
             try {
-                t.run();
+                t.run(() -> release(t));
             } finally {
-                synchronized (this) {
-                    if (running == t) {
-                        running = null;
-                    }
-                }
+                release(t);
                 Thread.interrupted();                                   // an interrupt for this call must not reach the next
+            }
+        }
+    }
+
+    private void release(Task<?> t) {
+        synchronized (this) {
+            if (running == t) {
+                running = null;
             }
         }
     }
