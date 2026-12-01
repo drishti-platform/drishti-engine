@@ -3,6 +3,10 @@
 
 ## 0.1.1 (unreleased)
 
+Session grace (2026-12-01, i9b P1): `Sessions` keeps a snapshot used within a grace (`snapshot.grace-seconds`, default 120, 0 none; `Sessions.grace`)
+past `hot`: two people on two dates with `hot: 1` no longer close each other's session at every ask. The snapshot leaves at the first use
+after the grace; the bytes (`target`, `yieldWarm`, `yieldPinned`, i.e. the memory budget) ignore the grace and close it at once.
+
 i9a lane O (2026-11-29): `Platform.PREFIXES` gains `org.bytedeco.` (JavaCPP and OpenBLAS provided by the host, one copy per JVM, parent-first;
 specification 17.1 rule 2, 17.2 rule 4); `EngineJarTest` covers it. The api-surface baseline is unchanged (the constant's type is).
 

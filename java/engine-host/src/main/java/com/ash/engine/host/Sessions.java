@@ -91,6 +91,9 @@ public final class Sessions implements AutoCloseable {
     private volatile java.util.function.Consumer<Session> onClose = s -> { };
     private volatile List<Snapshot> pinned = List.of();
     private volatile long target;
+    private volatile Duration grace = DEFAULT_GRACE;
+    /** The clock of the grace (nanoseconds); a test replaces it. */
+    volatile java.util.function.LongSupplier clock = System::nanoTime;
 
     private static final class Entry {
         final Key key;
@@ -100,6 +103,8 @@ public final class Sessions implements AutoCloseable {
         volatile Session session;
         volatile Inputs inputs;
         int inUse;
+        /** When a call last leased or released it (the grace's clock, nanoseconds). */
+        volatile long usedAt;
         boolean stale;
         Entry successor;
         /** A preparation runs (or is due) on this successor: it is swapped in only when the preparation ends (its answers cached). */
@@ -129,6 +134,25 @@ public final class Sessions implements AutoCloseable {
      */
     public Sessions(EngineInstance instance, int hot, Function<Key, Inputs> inputs, java.util.function.Consumer<Key> closed) {
         this(instance, hot, DEFAULT_VIEWERS, inputs, closed);
+    }
+
+    /**
+     * How long a snapshot just used is kept past {@code hot} when the file names no {@code snapshot.grace-seconds}: two people on two dates
+     * with {@code hot: 1} do not close each other's session at every ask. Memory always wins (see {@link #grace}).
+     */
+    public static final Duration DEFAULT_GRACE = Duration.ofSeconds(120);
+
+    /**
+     * The grace: a snapshot used within it is not evicted for {@code hot} (the rule of the host's open dates); it leaves at the first use
+     * after the grace. The bytes ({@link #target}, {@link #yieldWarm}, {@link #yieldPinned}) ignore it: memory always wins. Zero: none.
+     */
+    public void grace(Duration g) {
+        grace = g == null || g.isNegative() ? Duration.ZERO : g;
+        evict();
+    }
+
+    public Duration grace() {
+        return grace;
     }
 
     /** Keys of one snapshot kept open when the file names no {@code snapshot.viewers}. */
@@ -231,6 +255,7 @@ public final class Sessions implements AutoCloseable {
             }
         }
         Entry held = e;
+        held.usedAt = clock.getAsLong();
         String note = staleServing ? "a newer version of " + key.snapshot().text() + " is being prepared; this answer is of the version before"
                 : null;
         evict();
@@ -298,6 +323,7 @@ public final class Sessions implements AutoCloseable {
     private void release(Entry e) {
         synchronized (this) {
             e.inUse--;
+            e.usedAt = clock.getAsLong();
             notifyAll();                                                // a call ended (drain)
         }
         sweep();
@@ -499,11 +525,14 @@ public final class Sessions implements AutoCloseable {
                 of.add(e);
                 bySnapshot.put(e.key.snapshot(), of);                     // re-inserted: its position is its most recent key's
             }
+            long graceNanos = grace.toNanos();
+            long now = clock.getAsLong();
             int over = bySnapshot.size() - hot;
             for (int pass = 0; pass < 2 && over > 0; pass++) {          // warm snapshots first; hot bounds pinned ones too, from above
                 for (Snapshot snap : new ArrayList<>(bySnapshot.keySet())) {
                     List<Entry> of = bySnapshot.get(snap);
-                    if (over > 0 && (pass == 1 || of.stream().noneMatch(this::pinned)) && of.stream().allMatch(Sessions::closable)) {
+                    if (over > 0 && (pass == 1 || of.stream().noneMatch(this::pinned)) && of.stream().allMatch(Sessions::closable)
+                            && of.stream().noneMatch(e -> graceNanos > 0 && now - e.usedAt < graceNanos)) {
                         of.forEach(e -> remove(e, close));              // a snapshot leaves whole, or not at all while a call holds it
                         bySnapshot.remove(snap);
                         over--;

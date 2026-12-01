@@ -1065,7 +1065,7 @@ Normative for Drishti; another host MAY use the same schema.
 | `engine.sha384` | | a pin of the JAR; a mismatch refuses the start (`ENG-1011`). Required under trust `pinned` |
 | `engine.run` | | `in-process` (default) or `process` |
 | `engine.allow-uncertified` | | **DELETED** (draft 2): a certificate is required only under trust `pinned` (17.6) |
-| `snapshot` | | `hot` (snapshots kept open: business dates, every viewer's session of each; an upper limit, the bytes decide below it, 7.2 rule 7), `viewers` (sessions kept per snapshot, one per visibility signature, least recently used leaving first; default 8), `pinned` (`{ <dimension>: [latest, previous] }`: the shared sessions of those snapshots stay while any warm one exists), `idle-close` |
+| `snapshot` | | `hot` (snapshots kept open: business dates, every viewer's session of each; an upper limit, the bytes decide below it, 7.2 rule 7), `viewers` (sessions kept per snapshot, one per visibility signature, least recently used leaving first; default 8), `grace-seconds` (a snapshot used within it is not evicted for `hot`, and leaves at the first use after it; the memory budget and `limits.memory-mb` still close it at once; default 120, 0 none), `pinned` (`{ <dimension>: [latest, previous] }`: the shared sessions of those snapshots stay while any warm one exists), `idle-close` |
 | `inputs.<name>` | | binding left open by contracts (10.2): `kinds: [..]` or `table: <lake table>`; `columns: { <contract column>: <table column> }`; `where:` one Rachana-EL expression over a row (`@.`), hermetic; `as-of: date` (the default: the snapshot date's rows) or `on-or-before` (each record's latest version on or before the date: a reference kind loaded once, not every day); `field: <list field>` (the input's rows are the items of each record's list-of-records field, the record's own columns beside them) |
 | `options` | | the engine's options; checked against the descriptor |
 | `triggers` | | list (9.3); default `[ { on: request } ]`; a trigger's `ask` is one named ask or a list of them, run in order |
@@ -1093,7 +1093,7 @@ Normative for Drishti; another host MAY use the same schema.
       "sha384": { "type": "string", "pattern": "^[0-9a-f]{96}$" },
       "run": { "enum": ["in-process", "process"] } } },
     "snapshot": { "type": "object", "additionalProperties": false, "properties": {
-      "hot": { "type": "integer", "minimum": 1 }, "viewers": { "type": "integer", "minimum": 1 }, "idle-close": { "type": "string" },
+      "hot": { "type": "integer", "minimum": 1 }, "viewers": { "type": "integer", "minimum": 1 }, "grace-seconds": { "type": "integer", "minimum": 0 }, "idle-close": { "type": "string" },
       "pinned": { "type": "object", "additionalProperties": { "type": "array", "items": { "enum": ["latest", "previous"] } } } } },
     "inputs": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": false, "properties": {
       "kinds": { "type": "array", "items": { "type": "string" } }, "table": { "type": "string" },

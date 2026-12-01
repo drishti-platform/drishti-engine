@@ -40,15 +40,19 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
 
     /**
      * Snapshots kept open ({@code hot}: business dates, every viewer's session of them), the sessions kept per snapshot ({@code viewers}: one
-     * per visibility signature, least recently used leaving first), closed when idle ({@code idle-close}), pinned snapshots.
+     * per visibility signature, least recently used leaving first; {@code graceSeconds}: a snapshot used within it is not evicted for {@code hot}, default 120), closed when idle ({@code idle-close}), pinned snapshots.
      */
-    public record SnapshotPolicy(int hot, String idleClose, Map<String, Object> pinned, int viewers) {
+    public record SnapshotPolicy(int hot, String idleClose, Map<String, Object> pinned, int viewers, int graceSeconds) {
 
         /** The words {@code snapshot.pinned.<dimension>} may list: the newest value and the one before it. */
         public static final List<String> PINNED_WORDS = List.of("latest", "previous");
 
         public SnapshotPolicy(int hot, String idleClose, Map<String, Object> pinned) {
             this(hot, idleClose, pinned, Sessions.DEFAULT_VIEWERS);
+        }
+
+        public SnapshotPolicy(int hot, String idleClose, Map<String, Object> pinned, int viewers) {
+            this(hot, idleClose, pinned, viewers, (int) Sessions.DEFAULT_GRACE.toSeconds());
         }
 
         /**
@@ -208,7 +212,7 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
         SnapshotPolicy snap = new SnapshotPolicy(5, null, Map.of());
         if (m.get("snapshot") != null) {
             Map<String, Object> s = map(id, "snapshot", m.get("snapshot"));
-            keys(id, "snapshot", s, Set.of("hot", "idle-close", "pinned", "viewers"));
+            keys(id, "snapshot", s, Set.of("hot", "idle-close", "pinned", "viewers", "grace-seconds"));
             Map<String, Object> pins = s.get("pinned") == null ? Map.of() : map(id, "snapshot.pinned", s.get("pinned"));
             for (Map.Entry<String, Object> p : pins.entrySet()) {
                 for (String w : texts(id, "snapshot.pinned." + p.getKey(), p.getValue())) {
@@ -219,7 +223,9 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
             }
             snap = new SnapshotPolicy(s.get("hot") == null ? 5 : (int) whole(id, "snapshot.hot", s.get("hot"), 1), text(id, "snapshot.idle-close", s.get("idle-close")),
                     pins,
-                    s.get("viewers") == null ? Sessions.DEFAULT_VIEWERS : (int) whole(id, "snapshot.viewers", s.get("viewers"), 1));
+                    s.get("viewers") == null ? Sessions.DEFAULT_VIEWERS : (int) whole(id, "snapshot.viewers", s.get("viewers"), 1),
+                    s.get("grace-seconds") == null ? (int) Sessions.DEFAULT_GRACE.toSeconds()
+                            : (int) whole(id, "snapshot.grace-seconds", s.get("grace-seconds"), 0));
         }
         Map<String, Binding> inputs = new LinkedHashMap<>();
         if (m.get("inputs") != null) {

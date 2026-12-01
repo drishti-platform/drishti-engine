@@ -36,7 +36,9 @@ class SessionsBytesTest {
     private static Sessions sessions(Weighed e, int hot, int viewers) throws EngineException {
         EngineInstance inst = new EngineInstance("weighed", e, SessionsBytesTest.class.getClassLoader());
         inst.boot(null);
-        return new Sessions(inst, hot, viewers, k -> null, k -> { });
+        Sessions s = new Sessions(inst, hot, viewers, k -> null, k -> { });
+        s.grace(java.time.Duration.ZERO);
+        return s;
     }
 
     private static void ask(Sessions s, Sessions.Key k) throws EngineException {

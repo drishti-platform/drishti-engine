@@ -195,6 +195,7 @@ class AbandonedCallsTest {
         CountingMapper mapper = new CountingMapper();
         KeptImages k = kept(root, mapper);
         try (Sessions s = new Sessions(inst, 1, x -> null)) {
+            s.grace(java.time.Duration.ZERO);
             s.onClose(k::release);
             Sessions.Lease call = s.lease(key("2026-09-28"), HostControl.open());
             Image img = book(k, call.session());
