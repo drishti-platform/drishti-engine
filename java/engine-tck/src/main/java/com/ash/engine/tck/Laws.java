@@ -17,6 +17,7 @@ package com.ash.engine.tck;
 
 import com.ash.engine.inputs.RowInputs;
 import com.ash.engine.Answer;
+import com.ash.engine.Answers;
 import com.ash.engine.Assembling;
 import com.ash.engine.Descriptor;
 import com.ash.engine.Filter;
@@ -51,6 +52,7 @@ public final class Laws {
 
     private final KitHost host;
     private final Descriptor d;
+    private final Map<String, Boolean> optionalProof = new TreeMap<>();
 
     public Laws(KitHost host) {
         this.host = host;
@@ -344,6 +346,11 @@ public final class Laws {
         return out;
     }
 
+    /** Per {@code <output> <input>} an output declares optional: whether some case showed the output's table changing without the input. */
+    public Map<String, Boolean> optionalProof() {
+        return optionalProof;
+    }
+
     private List<Result> absence(Cases.Case c, Outcome base) {
         List<Result> out = new ArrayList<>();
         for (Map.Entry<String, Descriptor.Input> e : d.inputs().entrySet()) {
@@ -364,13 +371,58 @@ public final class Laws {
                     named.addAll(any);
                 }
             }
-            String diff = Compare.same(base, without, needing);
+            Set<String> reading = new TreeSet<>();                      // asked outputs that read it when given (6.2.2 optional)
+            for (String o : c.request().outputs()) {
+                if (d.output(o) != null && d.output(o).optional().contains(e.getKey())) {
+                    reading.add(o);
+                }
+            }
+            Set<String> skip = new TreeSet<>(needing);
+            skip.addAll(reading);
+            String diff = Compare.same(base, without, skip);
+            if (diff != null) {
+                diff += "; an output that changes without " + e.getKey() + " declares it under needs, needs-any or optional (6.2.2)";
+            }
             if (diff == null && !needing.isEmpty() && (!without.answered() || without.answer().missing().stream().noneMatch(m -> named.contains(m.input())))) {
                 diff = "the outputs " + needing + " need " + e.getKey() + " but the answer does not name it missing";
+            }
+            if (diff == null) {
+                diff = optionalWords(e.getKey(), reading, base, without);
             }
             out.add(Result.of("laws", c.name(), "absence", diff == null ? null : e.getKey() + " removed: " + diff, without.hash()));
         }
         return out;
+    }
+
+    /** The words of the first failure of the outputs that declare {@code input} optional, or null; records whether each moved. */
+    private String optionalWords(String input, Set<String> reading, Outcome base, Outcome without) {
+        List<String> answeredWithout = new ArrayList<>();
+        for (String o : reading) {
+            Table was = table(base, o);
+            if (was == null) {
+                continue;
+            }
+            Table now = table(without, o);
+            if (now == null) {
+                return o + " declares " + input + " optional but is not answered without it";
+            }
+            if (without.answer().missing().stream().anyMatch(m -> m.input().equals(input) && m.outputs().contains(o))) {
+                return o + " declares " + input + " optional, yet the answer names it missing for " + o + ": it belongs in needs";
+            }
+            optionalProof.merge(o + " " + input, Compare.tables(was, now) != null, Boolean::logicalOr);
+            answeredWithout.add(o);
+        }
+        if (!answeredWithout.isEmpty()) {
+            String note = Answers.withoutNote(input, answeredWithout);
+            if (!without.answer().notes().contains(note)) {
+                return String.join(", ", answeredWithout) + " was answered without " + input + ", and the answer does not say so (8.2 rule 5): expected the note \"" + note + "\"";
+            }
+        }
+        return null;
+    }
+
+    private static Table table(Outcome o, String name) {
+        return !o.answered() ? null : o.answer().tables().stream().filter(t -> t.schema().name().equals(name)).findFirst().orElse(null);
     }
 
     private Result seed(Cases.Case c, Outcome base) {
