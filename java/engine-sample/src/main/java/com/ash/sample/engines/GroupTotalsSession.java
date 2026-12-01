@@ -16,6 +16,7 @@
 package com.ash.sample.engines;
 
 import com.ash.engine.Aggregate;
+import com.ash.engine.Cell;
 import com.ash.engine.Answer;
 import com.ash.engine.Answers;
 import com.ash.engine.Cell;
@@ -221,8 +222,9 @@ final class GroupTotalsSession implements Session, Explaining {
                         .formula(3, "SUMIF(Data!$B$2:$B$" + last + "," + key + ",Data!$D$2:$D$" + last + ")", table.numbers("AMOUNT")[i], "decimal");
             }
             if (table != null && table.rows() > 0) {
-                wb.name("OUT_TOTALS_QTY", main.name(), "$C$2");
-                wb.name("OUT_TOTALS_AMOUNT", main.name(), "$D$2");
+                wb.name(Cell.keyName("totals", "GROUP"), main.name(), "$A$2");
+                wb.name(Cell.outName("totals", "QTY"), main.name(), "$C$2");
+                wb.name(Cell.outName("totals", "AMOUNT"), main.name(), "$D$2");
             }
         }
     }
