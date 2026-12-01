@@ -134,13 +134,7 @@ public final class RowInputs implements Inputs {
 
     /** Text of a cell as a filter reads it. */
     public static String text(Object v) {
-        if (v == null) {
-            return null;
-        }
-        if (v instanceof Double d && d == Math.rint(d) && Math.abs(d) < 1e15) {
-            return Long.toString((long) (double) d);
-        }
-        return v.toString();
+        return com.ash.engine.Cell.keyText(v);
     }
 
     /** One table of rows. */
