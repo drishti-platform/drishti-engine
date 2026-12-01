@@ -15,6 +15,7 @@
  */
 package com.ash.engine.tck;
 
+import com.ash.engine.host.ClassFiles;
 import com.ash.engine.Descriptor;
 import com.ash.engine.EngineApi;
 import com.ash.engine.host.EngineJar;

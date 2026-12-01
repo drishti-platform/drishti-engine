@@ -40,9 +40,9 @@ class LaunchTest {
 
     @Test
     void aJavaWorkerIsTheJdksJavaWithArgumentsOnly() {
-        List<String> cmd = Launch.java(64L << 20, List.of(Path.of("a"), Path.of("b")), "x.Main", List.of("--k"));
+        List<String> cmd = Launch.java(64L << 20, Path.of("work", "tmp"), List.of(Path.of("a"), Path.of("b")), "x.Main", List.of("--k"));
         assertThat(Path.of(cmd.get(0)).getFileName().toString()).isEqualTo("java");
-        assertThat(cmd).contains("-Xmx64m", "x.Main", "--k");
+        assertThat(cmd).contains("-Xmx64m", "-Djava.io.tmpdir=" + Path.of("work", "tmp"), "x.Main", "--k");
         assertThat(String.join(" ", cmd)).doesNotContain(".exe", ".cmd", ".bat");
     }
 

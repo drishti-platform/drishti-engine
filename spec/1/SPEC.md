@@ -1274,6 +1274,7 @@ public final class EngineException extends Exception {
 | `ENG-1013` | REFUSED | an option is unknown or outside what is allowed |
 | `ENG-1014` | REFUSED | the installation's licence does not grant the engine's `product` (the engine, its version and file, and the product, in the words) |
 | `ENG-1017` | UNAVAILABLE | a lifecycle call (creation, `init`, `start`; `suspend`, `resume`, `shutdown`) did not return within `limits.start-timeout` (7.1 rule 9): the step and the bound in the words; the instance is `FAILED` (`SHUTDOWN` for a late shutdown) |
+| `ENG-1018` | REFUSED | a class of the JAR references `System.exit`, `Runtime.exit` or `Runtime.halt`: found at discovery (the JAR is blocked, nothing of it runs); the classes are named |
 | `ENG-2001` | REFUSED | an input name the descriptor does not declare |
 | `ENG-2003` | REFUSED | a column the input does not declare was asked for |
 | `ENG-2011` | REFUSED | a required input has no conforming kind |

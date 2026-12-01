@@ -89,8 +89,8 @@ final class Launch {
         return Path.of(System.getProperty("java.home"), "bin", "java");
     }
 
-    /** The command of a Java worker or job: the host's JDK, a heap limit when one is given, the class path, the main class. */
-    static List<String> java(long memoryBytes, List<Path> classPath, String entry, List<String> args) {
+    /** The command of a Java worker or job: the host's JDK, a heap limit when one is given, the worker's own temporary folder (the JDK ignores TMPDIR), the class path, the main class. */
+    static List<String> java(long memoryBytes, Path tmp, List<Path> classPath, String entry, List<String> args) {
         List<String> cmd = new ArrayList<>();
         cmd.add(javaBin().toString());
         if (memoryBytes > 0) {
@@ -98,6 +98,7 @@ final class Launch {
         }
         cmd.add("-XX:+UseSerialGC");
         cmd.add("-Dfile.encoding=UTF-8");
+        cmd.add("-Djava.io.tmpdir=" + tmp);
         cmd.add("-cp");
         cmd.add(String.join(File.pathSeparator, classPath.stream().map(Path::toString).toList()));
         cmd.add(entry);

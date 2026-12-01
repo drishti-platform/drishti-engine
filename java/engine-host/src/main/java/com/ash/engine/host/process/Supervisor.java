@@ -236,7 +236,7 @@ public final class Supervisor implements AutoCloseable {
         } else {
             List<Path> cp = new ArrayList<>(code);
             cp.addAll(hostClassPath());
-            command = Launch.java(spec.memoryBytes(), cp, spec.entry(), spec.args());
+            command = Launch.java(spec.memoryBytes(), Path.of(env.get("TMPDIR")), cp, spec.entry(), spec.args());
         }
         env.put("DRISHTI_WORKER_NAME", engineId + "/" + spec.name());
         env.put("DRISHTI_WORKER_WIRE", Integer.toString(Channel.WIRE));
@@ -368,7 +368,7 @@ public final class Supervisor implements AutoCloseable {
             } else {
                 List<Path> cp = new ArrayList<>(spec.path());
                 cp.addAll(hostClassPath());
-                command = Launch.java(0, cp, spec.entry(), spec.args());
+                command = Launch.java(0, Path.of(env.get("TMPDIR")), cp, spec.entry(), spec.args());
             }
             env.put("DRISHTI_WORKER_NAME", "job/" + spec.name());
             Path log = spec.log().toAbsolutePath();

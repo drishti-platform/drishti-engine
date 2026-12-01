@@ -39,6 +39,25 @@ class EngineJarTest {
     }
 
     @Test
+    void aClassThatCanEndTheProcessIsRefusedAtDiscoveryInWords(@TempDir Path dir) throws Exception {
+        Path src = Files.writeString(dir.resolve("Quitter.java"), "public class Quitter { void a() { System.exit(1); } void b() { Runtime.getRuntime().halt(2); } }");
+        Path classes = Files.createDirectories(dir.resolve("classes"));
+        assertThat(javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.toString(), src.toString())).isZero();
+        Path f = dir.resolve("quitter.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(f))) {
+            out.putNextEntry(new JarEntry("Quitter.class"));
+            out.write(Files.readAllBytes(classes.resolve("Quitter.class")));
+            out.closeEntry();
+        }
+        try (EngineJar j = EngineJar.open(f, getClass().getClassLoader(), Provided.of("1.1", null, null))) {
+            assertThat(j.problems()).anySatisfy(p -> {
+                assertThat(p.code()).isEqualTo("ENG-1018");
+                assertThat(p.words()).contains("Quitter").contains("System.exit");
+            });
+        }
+    }
+
+    @Test
     void aDescriptorWithoutARegisteredClassAndABundledPlatformClassAreFindings(@TempDir Path dir) throws Exception {
         Path f = dir.resolve("half.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(f))) {

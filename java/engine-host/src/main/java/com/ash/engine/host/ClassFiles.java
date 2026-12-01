@@ -13,7 +13,7 @@
  *
  * See the LICENSE file in the root of this repository for the full terms.
  */
-package com.ash.engine.tck;
+package com.ash.engine.host;
 
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -24,7 +24,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * A reader of the parts of a class file the kit needs (JDK 21 has no class-file API): every class it references, every field, method
+ * A reader of the parts of a class file the host and the kit need (the one reader: the host's refusal of an exit at discovery, the kit's scan) (JDK 21 has no class-file API): every class it references, every field, method
  * and interface-method reference, and its own fields with their access flags. Enough for the closed-world link check and the static scan.
  */
 public final class ClassFiles {

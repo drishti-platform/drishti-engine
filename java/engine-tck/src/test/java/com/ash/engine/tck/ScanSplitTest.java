@@ -15,6 +15,7 @@
  */
 package com.ash.engine.tck;
 
+import com.ash.engine.host.ClassFiles;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;

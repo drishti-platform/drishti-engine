@@ -184,6 +184,7 @@ public final class EngineJar implements AutoCloseable {
         Map<String, String> descriptors = new TreeMap<>();
         Map<String, Set<String>> literals = new LinkedHashMap<>();
         List<Problem> problems = new ArrayList<>();
+        List<String> exits = new ArrayList<>();
         String sha;
         try {
             sha = Canonical.sha384(Files.readAllBytes(jar));
@@ -195,6 +196,7 @@ public final class EngineJar implements AutoCloseable {
                     if (n.endsWith(".class") && !n.endsWith("module-info.class") && !n.startsWith("META-INF/")) {
                         String cn = n.substring(0, n.length() - 6).replace('/', '.');
                         classes.add(cn);
+                        exitsOf(jf, e, cn, exits);
                         if (Platform.isPlatform(cn)) {
                             bundled.add(cn);
                         }
@@ -223,6 +225,12 @@ public final class EngineJar implements AutoCloseable {
             return new EngineJar(jar, null, null, List.of(), List.of(), List.of(), Map.of(), List.of(), problems);
         }
         Collections.sort(classes);
+        if (!exits.isEmpty()) {
+            Collections.sort(exits);
+            problems.add(new Problem("ENG-1018", file + " can end the server's process: " + String.join(", ", exits.subList(0, Math.min(3, exits.size())))
+                    + (exits.size() > 3 ? " and " + (exits.size() - 3) + " more" : "") + " reference System.exit, Runtime.exit or Runtime.halt; "
+                    + "an engine ends its own work by returning or by an engine error, never the host's process"));
+        }
         if (descriptors.isEmpty() && services.isEmpty()) {
             problems.add(new Problem("ENG-1007", file + " holds no engine: no " + SERVICES + " and no " + Descriptors.FOLDER + "<id>.engine.yaml"));
         }
@@ -264,6 +272,21 @@ public final class EngineJar implements AutoCloseable {
         });
         return new EngineJar(jar, sha, loader, List.copyOf(classes), List.copyOf(bundled), List.copyOf(services), descriptors,
                 List.copyOf(engines), problems);
+    }
+
+    /** Adds {@code cn} to {@code exits} when its class file references System.exit, Runtime.exit or Runtime.halt (an unreadable class is not this check's finding). */
+    private static void exitsOf(JarFile jf, JarEntry e, String cn, List<String> exits) {
+        try (InputStream in = jf.getInputStream(e)) {
+            for (ClassFiles.Ref r : ClassFiles.read(in.readAllBytes()).refs()) {
+                if (("java/lang/System".equals(r.owner()) && "exit".equals(r.name()))
+                        || ("java/lang/Runtime".equals(r.owner()) && ("exit".equals(r.name()) || "halt".equals(r.name())))) {
+                    exits.add(cn);
+                    return;
+                }
+            }
+        } catch (IOException | RuntimeException unreadable) {
+            // not a class file we can read: the kit's own scan says so
+        }
     }
 
     /**
