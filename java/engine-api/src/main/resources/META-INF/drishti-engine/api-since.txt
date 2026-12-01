@@ -10,3 +10,9 @@ com.ash.engine.EngineContext workers 0.1.1
 com.ash.engine.VectorViews indexed 0.1.1
 com.ash.engine.DoubleVectors length 0.1.1
 com.ash.engine.FloatVectors length 0.1.1
+com.ash.engine.Cell outName 0.1.1
+com.ash.engine.Cell keyName 0.1.1
+com.ash.engine.Cell keyText 0.1.1
+com.ash.engine.Descriptor$Output optional 0.1.1
+com.ash.engine.Answers withoutNote 0.1.1
+com.ash.engine.Answers withoutOptional 0.1.1

@@ -1,0 +1,42 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Engine. Proprietary: see LICENSE.
+# A fixture of the kit's own tests: components by key (A, B, a row with no figure, TOTAL last), one optional input that adds to TOTAL.
+engine: 1
+id: keyed
+version: 1.0.0
+title: Keyed lines
+about: Lines by component and a TOTAL row; extras, when given, are added to TOTAL.
+publisher: { id: com.ash.sample, name: Drishti Engine samples }
+product: drishti-engine-samples
+api: "0.1.1"
+platform: { tools: "1.1" }
+inputs:
+  lines:
+    contract: sample/line@1
+    about: One row per line, read as the caller.
+    mode: request
+    key: [ ID ]
+    columns: [ ID, COMPONENT, V ]
+    scope-columns: [ COMPONENT ]
+  extras:
+    contract: sample/extra@1
+    about: Extra amounts that are added to TOTAL when given.
+    required: false
+    mode: request
+    key: [ ID ]
+    columns: [ ID, V ]
+    scope-columns: [ ID ]
+#SPARE#
+outputs:
+  lines:
+    title: Lines by component
+    about: One row per component, a row without a figure, and TOTAL.
+    key: [ COMPONENT ]
+#OPTIONAL#
+    columns:
+      - { name: COMPONENT, type: string, nullable: false, label: Component }
+      - { name: AMOUNT, type: number, nullable: true, label: Amount, measure: true, exact: bits }
+#CLASH#
+capabilities: [ explain, workbook ]
+limits:
+  cancel-latency: 200ms
+ui: { group: Statistics, words: [ KEYED ] }

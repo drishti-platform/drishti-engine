@@ -616,6 +616,7 @@ not name the engine's class: the JAR's `META-INF/services/com.ash.engine.Engine`
 | `params` | | the parameter names it accepts (default: none) |
 | `needs` | | the inputs it cannot be answered without (default: all required inputs) |
 | `needs-any` | | optional inputs that supply the same thing two ways (`[ pnl-vector, scenario-pv ]`): it cannot be answered without at least one of them; when none is given, its missing line names one of them |
+| `optional` | | the inputs it reads when they are given and is answered without (its figures may differ; 8.2 rule 5). An input is in at most one of `needs`, `needs-any`, `optional` |
 | `key` | for `table`, `series` | key columns |
 | `order` | | columns the rows are sorted by (default: the key) |
 | `axis` | for `series` | the ordering column |
@@ -729,6 +730,7 @@ handed through unchanged (a host masks it for a viewer who has that input column
       "params": { "type": "array", "items": { "$ref": "#/$defs/name" } },
       "needs": { "type": "array", "items": { "$ref": "#/$defs/name" } },
       "needs-any": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/name" } },
+      "optional": { "type": "array", "items": { "$ref": "#/$defs/name" } },
       "key": { "type": "array", "items": { "type": "string" } },
       "order": { "type": "array", "items": { "type": "string" } },
       "axis": { "type": "string" },
@@ -741,8 +743,9 @@ handed through unchanged (a host masks it for a viewer who has that input column
 
 ### 6.4 Rules the schema cannot say
 
-1. Every name in an output's `params` MUST be in `params`; every name in `needs`, `needs-any` and `partition.input` in `inputs`;
-   `needs-any` names at least two inputs, none of them required. [K]
+1. Every name in an output's `params` MUST be in `params`; every name in `needs`, `needs-any`, `optional` and `partition.input` in `inputs`;
+   `needs-any` names at least two inputs, none of them required; `optional` names only inputs that are not required, none also in the
+   output's `needs` or `needs-any`. [K]
 2. `explain` and `workbook` MUST be listed when any column has `measure: true`. [K]
 3. Every option, parameter, input, output and column MUST have words (`about`, `label` or `help`). [K]
 4. `key` columns MUST be non-nullable and MUST NOT be measures. [K]
@@ -754,6 +757,8 @@ handed through unchanged (a host masks it for a viewer who has that input column
 9. **The exact-path option.** When any `number` column declares `exact: relative:<x>`, exactly one option MUST declare
    `forces: exact-path`; it is of type `bool`, and set `true` it makes every such column `bits` (8.1 rules 4 and 6). No option
    declares it otherwise, and a parameter never does. The kit finds the option by this declaration and by nothing else. [K]
+10. Every input that is not required MUST be named by at least one output's `needs`, `needs-any` or `optional`. [K]
+11. No two outputs' `OUT_` or `KEY_` names (8.3 rule 5) are equal. [K]
 
 ## 7. Lifecycle
 
@@ -955,6 +960,8 @@ minutes), and the gauges and times below.
    missing value inside a present row is treated as the contract says (null), never invented.
 3. A `uses` port that is not bound is the same: the outputs that need it are missing with the port's name ("not supplied").
 4. Missing inputs are never an exception.
+5. An answer that holds the table of an output answered without an input that output declares `optional` MUST carry the note
+   `answered without <input>: <output>, <output>` (outputs sorted), one note per input; `Answers.withoutOptional` builds it. [K]
 
 ### 8.3 Explanation and workbook
 
@@ -970,9 +977,11 @@ For every output column with `measure: true`:
 4. An `opaque` step MUST say `why` and name the workbook cell that holds its value. An engine SHOULD have none; the kit
    reports the count and a host MAY refuse an engine above a bound it sets.
 5. `workbook` MUST write a valid `.xlsx` with: a sheet `Data` holding values only; a sheet `Main` whose figures are formulas
-   over `Data`; a defined name `OUT_<OUTPUT>_<COLUMN>` (upper case, `-` as `_`) per measure, for the first row of the answer,
-   and a drop-down cell per `enum` parameter that changes the result. Every formula's cached value MUST be present.
-6. Recalculated by a spreadsheet engine the author did not write, each defined name MUST equal the engine's cell within
+   over `Data`; a defined name `OUT_<OUTPUT>_<COLUMN>` (upper case, `-` as `_`) per measure that is not null in the named row, a
+   defined name `KEY_<OUTPUT>_<KEYCOLUMN>` per key column on a cell holding, as text, the key value of one row of the answer (the
+   named row: the engine's choice, a row that has figures; an output without a key has one row and no `KEY_` name), and a
+   drop-down cell per `enum` parameter that changes the result. Every formula's cached value MUST be present.
+6. Recalculated by a spreadsheet engine the author did not write, each defined name MUST equal the engine's cell of the named row, found by its key (never by position), within
    relative 1e-9, and the cached values MUST equal the recalculated ones. [K] Two calls for the same request MUST write the
    same bytes. [K]
 7. Explanations and workbooks are computed under the request's visibility and MUST NOT show a row outside it. [K]
@@ -1408,7 +1417,7 @@ is exact: all rows, in order, all listed columns; an unlisted column of the outp
 | `incremental` | half of each `changes: rows` input withheld, session opened, the rest applied | yes (capability) |
 | `additivity` | the partition unit's values split 1, 2 and 3 ways, partials assembled | yes (capability) |
 | `binding` | the other binding | yes (capability `process`) |
-| `absence` | each optional input removed in turn | outputs that do not `need` it unchanged (nor, while another of their `needs-any` is given, need it); the others missing, the line naming it or, for `needs-any`, one of its alternatives |
+| `absence` | each optional input removed in turn | outputs that do not name it unchanged (nor, while another of their `needs-any` is given, need it); outputs that `need` it missing, the line naming it or, for `needs-any`, one of its alternatives; outputs that declare it `optional` answered, the answer saying so |
 | `seed` | another seed | unchanged for outputs not `stochastic` |
 | `explain` | every measure cell | 8.3 rules 1, 2, 6, 7 |
 | `overlay` | for each `table` parameter with `overlays`: the input physically changed by the case's rows, asked without the parameter | yes (8.8 rule 1) |
@@ -1421,7 +1430,7 @@ is exact: all rows, in order, all listed columns; an unlisted column of the outp
 
 1. **Coverage.** Every output; every `options` and `enum`/`allowed` value of every parameter and option that an output
    accepts; every column of every input read by at least one case; every own error code; `NOT_FOUND` for every required
-   input.
+   input; every `optional` declaration shown to change its output.
 2. **Additive only.** The cases of the previous release of the same major, unchanged, pass. A changed expected value is a
    new major.
 3. **Oracles.** A case without `source`, a measure without a workbook recalculation, a capability without its law: failures,
@@ -1645,7 +1654,7 @@ final class WmeanSession implements Session, Explaining, Incremental, Partitione
     @Override public void workbook(Request request, OutputStream out, Control control) throws IOException {
         // Data: ID, GROUP, VALUE, WEIGHT (values).  Main: B2 = minimum weight; per group
         // =SUMPRODUCT((Data!B:B=A5)*(Data!D:D>=$B$2)*Data!C:C*Data!D:D)/SUMIFS(Data!D:D,Data!B:B,A5,Data!D:D,">="&$B$2)
-        // defined name OUT_MEAN_BY_GROUP_MEAN = Main!$D$5.  Generated from the steps by `engine gen` (section 15).
+        // defined names KEY_MEAN_BY_GROUP_GROUP = Main!$A$5 and OUT_MEAN_BY_GROUP_MEAN = Main!$D$5.  Generated from the steps by `engine gen` (section 15).
     }
 
     @Override public boolean apply(List<Changes> changes, Control control) {

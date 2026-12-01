@@ -10,6 +10,7 @@ class public final class com.ash.engine.host.Admission
 class public final class com.ash.engine.host.AnswerCache
 class public final class com.ash.engine.host.Budget implements com.ash.engine.MemoryBudget
 class public final class com.ash.engine.host.BudgetPool
+class public final class com.ash.engine.host.ClassFiles
 class public final class com.ash.engine.host.Coalescer
 class public final class com.ash.engine.host.EngineInstance implements java.lang.AutoCloseable
 class public final class com.ash.engine.host.EngineJar implements java.lang.AutoCloseable
@@ -44,6 +45,9 @@ class public static final enum com.ash.engine.host.EngineInstance$Phase
 class public static final enum com.ash.engine.host.EngineLib$State
 class public static final enum com.ash.engine.host.StartChecks$Trust
 class public static final enum com.ash.engine.host.process.Supervisor$Os
+class public static final record com.ash.engine.host.ClassFiles$Field
+class public static final record com.ash.engine.host.ClassFiles$Info
+class public static final record com.ash.engine.host.ClassFiles$Ref
 class public static final record com.ash.engine.host.EngineFile$Access
 class public static final record com.ash.engine.host.EngineFile$Binding
 class public static final record com.ash.engine.host.EngineFile$Limits
@@ -128,6 +132,32 @@ com.ash.engine.host.Certificate :: public java.lang.String com.ash.engine.host.C
 com.ash.engine.host.Certificate :: public java.lang.String com.ash.engine.host.Certificate.version()
 com.ash.engine.host.Certificate :: public java.util.List<java.lang.String> com.ash.engine.host.Certificate.lawsPassed()
 com.ash.engine.host.Certificate :: public static java.util.Optional<com.ash.engine.host.Certificate> com.ash.engine.host.Certificate.beside(java.nio.file.Path)
+com.ash.engine.host.ClassFiles :: public static com.ash.engine.host.ClassFiles$Info com.ash.engine.host.ClassFiles.read(byte[]) throws java.io.IOException
+com.ash.engine.host.ClassFiles$Field :: public boolean com.ash.engine.host.ClassFiles$Field.isFinal()
+com.ash.engine.host.ClassFiles$Field :: public boolean com.ash.engine.host.ClassFiles$Field.isStatic()
+com.ash.engine.host.ClassFiles$Field :: public boolean com.ash.engine.host.ClassFiles$Field.isSynthetic()
+com.ash.engine.host.ClassFiles$Field :: public com.ash.engine.host.ClassFiles$Field(java.lang.String,java.lang.String,int)
+com.ash.engine.host.ClassFiles$Field :: public final boolean com.ash.engine.host.ClassFiles$Field.equals(java.lang.Object)
+com.ash.engine.host.ClassFiles$Field :: public final int com.ash.engine.host.ClassFiles$Field.hashCode()
+com.ash.engine.host.ClassFiles$Field :: public final java.lang.String com.ash.engine.host.ClassFiles$Field.toString()
+com.ash.engine.host.ClassFiles$Field :: public int com.ash.engine.host.ClassFiles$Field.access()
+com.ash.engine.host.ClassFiles$Field :: public java.lang.String com.ash.engine.host.ClassFiles$Field.descriptor()
+com.ash.engine.host.ClassFiles$Field :: public java.lang.String com.ash.engine.host.ClassFiles$Field.name()
+com.ash.engine.host.ClassFiles$Info :: public com.ash.engine.host.ClassFiles$Info(java.lang.String,java.util.Set<java.lang.String>,java.util.List<com.ash.engine.host.ClassFiles$Ref>,java.util.List<com.ash.engine.host.ClassFiles$Field>)
+com.ash.engine.host.ClassFiles$Info :: public final boolean com.ash.engine.host.ClassFiles$Info.equals(java.lang.Object)
+com.ash.engine.host.ClassFiles$Info :: public final int com.ash.engine.host.ClassFiles$Info.hashCode()
+com.ash.engine.host.ClassFiles$Info :: public final java.lang.String com.ash.engine.host.ClassFiles$Info.toString()
+com.ash.engine.host.ClassFiles$Info :: public java.lang.String com.ash.engine.host.ClassFiles$Info.name()
+com.ash.engine.host.ClassFiles$Info :: public java.util.List<com.ash.engine.host.ClassFiles$Field> com.ash.engine.host.ClassFiles$Info.fields()
+com.ash.engine.host.ClassFiles$Info :: public java.util.List<com.ash.engine.host.ClassFiles$Ref> com.ash.engine.host.ClassFiles$Info.refs()
+com.ash.engine.host.ClassFiles$Info :: public java.util.Set<java.lang.String> com.ash.engine.host.ClassFiles$Info.classes()
+com.ash.engine.host.ClassFiles$Ref :: public com.ash.engine.host.ClassFiles$Ref(java.lang.String,java.lang.String,java.lang.String)
+com.ash.engine.host.ClassFiles$Ref :: public final boolean com.ash.engine.host.ClassFiles$Ref.equals(java.lang.Object)
+com.ash.engine.host.ClassFiles$Ref :: public final int com.ash.engine.host.ClassFiles$Ref.hashCode()
+com.ash.engine.host.ClassFiles$Ref :: public final java.lang.String com.ash.engine.host.ClassFiles$Ref.toString()
+com.ash.engine.host.ClassFiles$Ref :: public java.lang.String com.ash.engine.host.ClassFiles$Ref.descriptor()
+com.ash.engine.host.ClassFiles$Ref :: public java.lang.String com.ash.engine.host.ClassFiles$Ref.name()
+com.ash.engine.host.ClassFiles$Ref :: public java.lang.String com.ash.engine.host.ClassFiles$Ref.owner()
 com.ash.engine.host.Coalescer :: public com.ash.engine.host.Coalescer(java.util.concurrent.ScheduledExecutorService,java.time.Duration,java.time.Duration,java.time.Clock,java.lang.Runnable)
 com.ash.engine.host.Coalescer :: public static java.time.Duration com.ash.engine.host.Coalescer.duration(java.lang.String,java.time.Duration)
 com.ash.engine.host.Coalescer :: public synchronized void com.ash.engine.host.Coalescer.signal()
@@ -225,9 +255,11 @@ com.ash.engine.host.EngineFile$PortUse :: public java.lang.String com.ash.engine
 com.ash.engine.host.EngineFile$PortUse :: public java.lang.String com.ash.engine.host.EngineFile$PortUse.output()
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public com.ash.engine.host.EngineFile$SnapshotPolicy(int,java.lang.String,java.util.Map<java.lang.String, java.lang.Object>)
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public com.ash.engine.host.EngineFile$SnapshotPolicy(int,java.lang.String,java.util.Map<java.lang.String, java.lang.Object>,int)
+com.ash.engine.host.EngineFile$SnapshotPolicy :: public com.ash.engine.host.EngineFile$SnapshotPolicy(int,java.lang.String,java.util.Map<java.lang.String, java.lang.Object>,int,int)
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public final boolean com.ash.engine.host.EngineFile$SnapshotPolicy.equals(java.lang.Object)
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public final int com.ash.engine.host.EngineFile$SnapshotPolicy.hashCode()
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public final java.lang.String com.ash.engine.host.EngineFile$SnapshotPolicy.toString()
+com.ash.engine.host.EngineFile$SnapshotPolicy :: public int com.ash.engine.host.EngineFile$SnapshotPolicy.graceSeconds()
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public int com.ash.engine.host.EngineFile$SnapshotPolicy.hot()
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public int com.ash.engine.host.EngineFile$SnapshotPolicy.viewers()
 com.ash.engine.host.EngineFile$SnapshotPolicy :: public java.lang.String com.ash.engine.host.EngineFile$SnapshotPolicy.idleClose()
@@ -533,12 +565,14 @@ com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engi
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>)
 com.ash.engine.host.Sessions :: public com.ash.engine.host.Sessions(com.ash.engine.host.EngineInstance,int,java.util.function.Function<com.ash.engine.host.Sessions$Key, com.ash.engine.Inputs>,java.util.function.Consumer<com.ash.engine.host.Sessions$Key>)
 com.ash.engine.host.Sessions :: public int com.ash.engine.host.Sessions.abandon()
+com.ash.engine.host.Sessions :: public java.time.Duration com.ash.engine.host.Sessions.grace()
 com.ash.engine.host.Sessions :: public java.util.List<com.ash.engine.Snapshot> com.ash.engine.host.Sessions.pinned()
 com.ash.engine.host.Sessions :: public long com.ash.engine.host.Sessions.target()
 com.ash.engine.host.Sessions :: public long com.ash.engine.host.Sessions.trim(long)
 com.ash.engine.host.Sessions :: public long com.ash.engine.host.Sessions.yieldPinned(long)
 com.ash.engine.host.Sessions :: public long com.ash.engine.host.Sessions.yieldWarm(long)
 com.ash.engine.host.Sessions :: public static final int com.ash.engine.host.Sessions.DEFAULT_VIEWERS
+com.ash.engine.host.Sessions :: public static final java.time.Duration com.ash.engine.host.Sessions.DEFAULT_GRACE
 com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.isStale(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized boolean com.ash.engine.host.Sessions.servesStale(com.ash.engine.host.Sessions$Key)
 com.ash.engine.host.Sessions :: public synchronized com.ash.engine.Inputs com.ash.engine.host.Sessions.inputsOf(com.ash.engine.Session)
@@ -553,6 +587,7 @@ com.ash.engine.host.Sessions :: public synchronized long com.ash.engine.host.Ses
 com.ash.engine.host.Sessions :: public synchronized void com.ash.engine.host.Sessions.stale(com.ash.engine.Snapshot)
 com.ash.engine.host.Sessions :: public synchronized void com.ash.engine.host.Sessions.stale(com.ash.engine.Snapshot,boolean)
 com.ash.engine.host.Sessions :: public void com.ash.engine.host.Sessions.close()
+com.ash.engine.host.Sessions :: public void com.ash.engine.host.Sessions.grace(java.time.Duration)
 com.ash.engine.host.Sessions :: public void com.ash.engine.host.Sessions.onClose(java.util.function.Consumer<com.ash.engine.Session>)
 com.ash.engine.host.Sessions :: public void com.ash.engine.host.Sessions.pin(java.util.List<com.ash.engine.Snapshot>)
 com.ash.engine.host.Sessions :: public void com.ash.engine.host.Sessions.prepared(com.ash.engine.Snapshot)

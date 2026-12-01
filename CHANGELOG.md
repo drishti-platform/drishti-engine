@@ -3,6 +3,22 @@
 
 ## 0.1.1 (unreleased)
 
+Kit laws (2026-12-01, i9b, Fable plan kit-laws-0.1.1; what changes for an engine author):
+
+- The workbook names its row by key. Besides `OUT_<OUTPUT>_<COLUMN>` per measure (now `Cell.outName(output, column)`, the one place that
+  builds the string) it defines `KEY_<OUTPUT>_<KEYCOLUMN>` (`Cell.keyName`) per key column on a cell holding the named row's key value as text
+  (`Cell.keyText`). The kit finds the answer row by that key and compares each `OUT_` name with it; there is no fallback to row 0, and a named
+  row without a figure while another row has one is refused (specification 8.3 rules 5 and 6). An output without a key has one row and no
+  `KEY_` name. The `descriptor` group gains `names` (two pairs that give one name fail).
+- An output declares `optional: [ input, ... ]`: the inputs it reads when given and is answered without (`Descriptor.Output.optional`;
+  specification 6.2.2, 6.4 rules 1, 10, 11). The absence law answers it (not missing), and the coverage gate requires a case that shows each
+  declared input changing the output. The `descriptor` group gains `optional inputs` (an input that is not required and that no output names fails).
+- An answer given without a declared optional input says so: `Answers.withoutNote` and `Answers.withoutOptional(answer, descriptor, absent)`
+  add `answered without <input>: <output>, <output>` (specification 8.2 rule 5); the kit requires it.
+- Migrating an engine: add the `KEY_` names to every workbook (call `Cell.outName` / `Cell.keyName`, no string literal); declare `optional`
+  for each input that is not required and is not in `needs` / `needs-any`; wrap the session's answer in `Answers.withoutOptional`.
+  Engine kit ITs are red until migrated, by design.
+
 Session grace (2026-12-01, i9b P1): `Sessions` keeps a snapshot used within a grace (`snapshot.grace-seconds`, default 120, 0 none; `Sessions.grace`)
 past `hot`: two people on two dates with `hot: 1` no longer close each other's session at every ask. The snapshot leaves at the first use
 after the grace; the bytes (`target`, `yieldWarm`, `yieldPinned`, i.e. the memory budget) ignore the grace and close it at once.

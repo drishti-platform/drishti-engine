@@ -5,7 +5,6 @@ class public abstract static interface com.ash.engine.tck.KitHost$Subject
 class public final class com.ash.engine.tck.Bench
 class public final class com.ash.engine.tck.Cases
 class public final class com.ash.engine.tck.Checks
-class public final class com.ash.engine.tck.ClassFiles
 class public final class com.ash.engine.tck.Compare
 class public final class com.ash.engine.tck.Delivery
 class public final class com.ash.engine.tck.EngineHarness
@@ -26,9 +25,6 @@ class public static final record com.ash.engine.tck.Cases$Ask
 class public static final record com.ash.engine.tck.Cases$Case
 class public static final record com.ash.engine.tck.Cases$Given
 class public static final record com.ash.engine.tck.Cases$Laws
-class public static final record com.ash.engine.tck.ClassFiles$Field
-class public static final record com.ash.engine.tck.ClassFiles$Info
-class public static final record com.ash.engine.tck.ClassFiles$Ref
 class public static final record com.ash.engine.tck.KitHost$Variation
 class public static final record com.ash.engine.tck.KitRun$Report
 class public static final record com.ash.engine.tck.KitRun$Settings
@@ -86,32 +82,6 @@ com.ash.engine.tck.Cases$Laws :: public java.util.Set<java.lang.String> com.ash.
 com.ash.engine.tck.Checks :: public static com.ash.engine.tck.Result com.ash.engine.tck.Checks.answer(com.ash.engine.Descriptor,com.ash.engine.tck.Cases$Case,com.ash.engine.tck.Outcome)
 com.ash.engine.tck.Checks :: public static java.util.List<com.ash.engine.tck.Result> com.ash.engine.tck.Checks.descriptor(com.ash.engine.tck.KitHost)
 com.ash.engine.tck.Checks :: public static java.util.List<com.ash.engine.tck.Result> com.ash.engine.tck.Checks.lifecycle(com.ash.engine.tck.KitHost,com.ash.engine.tck.Cases$Case,com.ash.engine.tck.Outcome)
-com.ash.engine.tck.ClassFiles :: public static com.ash.engine.tck.ClassFiles$Info com.ash.engine.tck.ClassFiles.read(byte[]) throws java.io.IOException
-com.ash.engine.tck.ClassFiles$Field :: public boolean com.ash.engine.tck.ClassFiles$Field.isFinal()
-com.ash.engine.tck.ClassFiles$Field :: public boolean com.ash.engine.tck.ClassFiles$Field.isStatic()
-com.ash.engine.tck.ClassFiles$Field :: public boolean com.ash.engine.tck.ClassFiles$Field.isSynthetic()
-com.ash.engine.tck.ClassFiles$Field :: public com.ash.engine.tck.ClassFiles$Field(java.lang.String,java.lang.String,int)
-com.ash.engine.tck.ClassFiles$Field :: public final boolean com.ash.engine.tck.ClassFiles$Field.equals(java.lang.Object)
-com.ash.engine.tck.ClassFiles$Field :: public final int com.ash.engine.tck.ClassFiles$Field.hashCode()
-com.ash.engine.tck.ClassFiles$Field :: public final java.lang.String com.ash.engine.tck.ClassFiles$Field.toString()
-com.ash.engine.tck.ClassFiles$Field :: public int com.ash.engine.tck.ClassFiles$Field.access()
-com.ash.engine.tck.ClassFiles$Field :: public java.lang.String com.ash.engine.tck.ClassFiles$Field.descriptor()
-com.ash.engine.tck.ClassFiles$Field :: public java.lang.String com.ash.engine.tck.ClassFiles$Field.name()
-com.ash.engine.tck.ClassFiles$Info :: public com.ash.engine.tck.ClassFiles$Info(java.lang.String,java.util.Set<java.lang.String>,java.util.List<com.ash.engine.tck.ClassFiles$Ref>,java.util.List<com.ash.engine.tck.ClassFiles$Field>)
-com.ash.engine.tck.ClassFiles$Info :: public final boolean com.ash.engine.tck.ClassFiles$Info.equals(java.lang.Object)
-com.ash.engine.tck.ClassFiles$Info :: public final int com.ash.engine.tck.ClassFiles$Info.hashCode()
-com.ash.engine.tck.ClassFiles$Info :: public final java.lang.String com.ash.engine.tck.ClassFiles$Info.toString()
-com.ash.engine.tck.ClassFiles$Info :: public java.lang.String com.ash.engine.tck.ClassFiles$Info.name()
-com.ash.engine.tck.ClassFiles$Info :: public java.util.List<com.ash.engine.tck.ClassFiles$Field> com.ash.engine.tck.ClassFiles$Info.fields()
-com.ash.engine.tck.ClassFiles$Info :: public java.util.List<com.ash.engine.tck.ClassFiles$Ref> com.ash.engine.tck.ClassFiles$Info.refs()
-com.ash.engine.tck.ClassFiles$Info :: public java.util.Set<java.lang.String> com.ash.engine.tck.ClassFiles$Info.classes()
-com.ash.engine.tck.ClassFiles$Ref :: public com.ash.engine.tck.ClassFiles$Ref(java.lang.String,java.lang.String,java.lang.String)
-com.ash.engine.tck.ClassFiles$Ref :: public final boolean com.ash.engine.tck.ClassFiles$Ref.equals(java.lang.Object)
-com.ash.engine.tck.ClassFiles$Ref :: public final int com.ash.engine.tck.ClassFiles$Ref.hashCode()
-com.ash.engine.tck.ClassFiles$Ref :: public final java.lang.String com.ash.engine.tck.ClassFiles$Ref.toString()
-com.ash.engine.tck.ClassFiles$Ref :: public java.lang.String com.ash.engine.tck.ClassFiles$Ref.descriptor()
-com.ash.engine.tck.ClassFiles$Ref :: public java.lang.String com.ash.engine.tck.ClassFiles$Ref.name()
-com.ash.engine.tck.ClassFiles$Ref :: public java.lang.String com.ash.engine.tck.ClassFiles$Ref.owner()
 com.ash.engine.tck.Compare :: public static java.lang.String com.ash.engine.tck.Compare.expected(com.ash.engine.tck.Cases$Case,com.ash.engine.tck.Outcome,com.ash.engine.Descriptor)
 com.ash.engine.tck.Compare :: public static java.lang.String com.ash.engine.tck.Compare.same(com.ash.engine.tck.Outcome,com.ash.engine.tck.Outcome)
 com.ash.engine.tck.Compare :: public static java.lang.String com.ash.engine.tck.Compare.same(com.ash.engine.tck.Outcome,com.ash.engine.tck.Outcome,java.util.Set<java.lang.String>)
@@ -145,9 +115,10 @@ com.ash.engine.tck.ExplainCheck$Counts :: public int com.ash.engine.tck.ExplainC
 com.ash.engine.tck.ExplainCheck$Counts :: public int com.ash.engine.tck.ExplainCheck$Counts.names()
 com.ash.engine.tck.ExplainCheck$Counts :: public int com.ash.engine.tck.ExplainCheck$Counts.namesEqual()
 com.ash.engine.tck.ExplainCheck$Counts :: public int com.ash.engine.tck.ExplainCheck$Counts.opaque()
+com.ash.engine.tck.ExplainCheck$Counts :: public int com.ash.engine.tck.ExplainCheck$Counts.rows()
 com.ash.engine.tck.ExplainCheck$Counts :: public int com.ash.engine.tck.ExplainCheck$Counts.steps()
 com.ash.engine.tck.Gates :: public static java.util.List<com.ash.engine.tck.Result> com.ash.engine.tck.Gates.additive(com.ash.engine.Descriptor,java.util.List<com.ash.engine.tck.Cases$Case>,java.nio.file.Path) throws java.io.IOException
-com.ash.engine.tck.Gates :: public static java.util.List<com.ash.engine.tck.Result> com.ash.engine.tck.Gates.coverage(com.ash.engine.tck.KitHost,java.util.List<com.ash.engine.tck.Cases$Case>,java.lang.ClassLoader)
+com.ash.engine.tck.Gates :: public static java.util.List<com.ash.engine.tck.Result> com.ash.engine.tck.Gates.coverage(com.ash.engine.tck.KitHost,java.util.List<com.ash.engine.tck.Cases$Case>,java.lang.ClassLoader,java.util.Map<java.lang.String, java.lang.Boolean>)
 com.ash.engine.tck.Gates :: public static java.util.List<com.ash.engine.tck.Result> com.ash.engine.tck.Gates.oracles(com.ash.engine.Descriptor,java.util.List<com.ash.engine.tck.Cases$Case>,com.ash.engine.tck.ExplainCheck$Counts)
 com.ash.engine.tck.Kit :: public static com.ash.engine.host.Provided com.ash.engine.tck.Kit.provided()
 com.ash.engine.tck.Kit :: public static java.lang.String com.ash.engine.tck.Kit.version()
@@ -235,6 +206,7 @@ com.ash.engine.tck.KitRun$Settings :: public java.nio.file.Path com.ash.engine.t
 com.ash.engine.tck.KitRun$Settings :: public java.nio.file.Path com.ash.engine.tck.KitRun$Settings.previous()
 com.ash.engine.tck.Laws :: public com.ash.engine.tck.Laws(com.ash.engine.tck.KitHost)
 com.ash.engine.tck.Laws :: public java.util.List<com.ash.engine.tck.Result> com.ash.engine.tck.Laws.run(com.ash.engine.tck.Cases$Case,com.ash.engine.tck.Outcome)
+com.ash.engine.tck.Laws :: public java.util.Map<java.lang.String, java.lang.Boolean> com.ash.engine.tck.Laws.optionalProof()
 com.ash.engine.tck.Laws :: public static final java.util.List<java.lang.String> com.ash.engine.tck.Laws.ALL
 com.ash.engine.tck.Main :: public static int com.ash.engine.tck.Main.run(java.lang.String[]) throws java.lang.Exception
 com.ash.engine.tck.Main :: public static void com.ash.engine.tck.Main.main(java.lang.String[]) throws java.lang.Exception

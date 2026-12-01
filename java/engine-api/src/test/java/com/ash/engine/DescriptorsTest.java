@@ -80,4 +80,28 @@ class DescriptorsTest {
         assertThatThrownBy(() -> Descriptors.parse(MINIMAL.replace("api: \"0.1\"", "api: \"0.1.1.1\""))).hasMessageContaining("ENG-1001")
                 .hasMessageContaining("api");
     }
+
+    private static final String WITH_INPUTS = MINIMAL.replace("inputs: {}", """
+            inputs:
+              base: { contract: x/base@1, about: b, key: [ ID ], columns: [ ID, V ] }
+              extra: { contract: x/extra@1, about: e, required: false, key: [ ID ], columns: [ ID, V ] }""");
+
+    @Test
+    void anOutputDeclaresTheInputsItReadsWhenGiven() {
+        Descriptor d = Descriptors.parse(WITH_INPUTS.replace("    shape: row\n", "    shape: row\n    optional: [ extra ]\n"));
+        assertThat(d.output("sum").optional()).containsExactly("extra");
+        assertThat(Descriptors.problems(d)).isEmpty();
+        assertThat(Descriptors.parse(MINIMAL).output("sum").optional()).isEmpty();
+    }
+
+    @Test
+    void anOptionalNameThatIsNotAnOptionalInputIsAWord() {
+        String line = "    shape: row\n";
+        assertThat(Descriptors.problems(Descriptors.parse(WITH_INPUTS.replace(line, line + "    optional: [ nope ]\n"))))
+                .anyMatch(p -> p.contains("optional names nope, which inputs does not declare"));
+        assertThat(Descriptors.problems(Descriptors.parse(WITH_INPUTS.replace(line, line + "    optional: [ base ]\n"))))
+                .anyMatch(p -> p.contains("optional names base, which is required: it belongs in needs"));
+        assertThat(Descriptors.problems(Descriptors.parse(WITH_INPUTS.replace(line, line + "    needs: [ base, extra ]\n    optional: [ extra ]\n"))))
+                .anyMatch(p -> p.contains("optional names extra, which its needs (or needs-any) also names"));
+    }
 }
