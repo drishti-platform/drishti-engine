@@ -97,7 +97,7 @@ public final class AnswerSpill {
             AnswerFiles.write(file, a.tables());
             List<Table> mapped = AnswerFiles.open(file, a.tables(), mapper);
             return new Answer(a.status(), mapped, a.missing(), a.stamp(), a.notes());
-        } catch (IOException | UncheckedIOException | RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
             failures.incrementAndGet();
             try {
                 Files.deleteIfExists(file);
@@ -154,7 +154,7 @@ public final class AnswerSpill {
                     // left for the next start
                 }
             });
-        } catch (IOException | UncheckedIOException e) {
+        } catch (IOException | RuntimeException e) {
             // the folder is the host's own: nothing else reads it
         }
     }

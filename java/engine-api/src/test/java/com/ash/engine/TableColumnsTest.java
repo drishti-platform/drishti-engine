@@ -51,7 +51,7 @@ class TableColumnsTest {
         for (int r = 0; r < 3; r++) {
             assertThat(c.isNull("id", r)).isEqualTo(t.isNull("id", r));
             assertThat(c.text("id", r)).isEqualTo(t.texts("id")[r]);
-            assertThat(c.numbers("x").get(r)).isEqualTo(t.numbers("x")[r]);
+            assertThat(Double.doubleToRawLongBits(c.numbers("x").get(r))).isEqualTo(Double.doubleToRawLongBits(t.numbers("x")[r]));
             assertThat(c.integers("n").get(r)).isEqualTo(t.integers("n")[r]);
             assertThat(c.flag("ok", r)).isEqualTo(!t.isNull("ok", r) && t.flags("ok")[r]);
         }
