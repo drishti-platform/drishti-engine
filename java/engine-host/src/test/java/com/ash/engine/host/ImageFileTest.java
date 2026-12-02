@@ -134,4 +134,51 @@ class ImageFileTest {
         assertThat(Files.exists(f)).isFalse();
         assertThat(Files.exists(f.resolveSibling("y.kept.part"))).isFalse();
     }
+
+    @Test
+    void aNonDurableWriteLeavesAReadableImage(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("n/x.ans");
+        ImageFile.write(f, Map.of("kind", "answer"), w -> w.bytes("p", ByteBuffer.wrap(new byte[] {1, 2, 3})), false);
+        ImageFile.Mapped m = ImageFile.open(f, KeptImages.Mapper.JDK, h -> true);
+        assertThat(m.bytes("p").remaining()).isEqualTo(3);
+    }
+
+    @Test
+    void openWholeMapsOneRegionAndPartsAreSlicesOfIt(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("w.ans");
+        byte[] a = new byte[100];
+        byte[] b = new byte[7];
+        new java.util.Random(3).nextBytes(a);
+        new java.util.Random(4).nextBytes(b);
+        ImageFile.write(f, Map.of("kind", "answer"), w -> {
+            w.bytes("a", ByteBuffer.wrap(a));
+            w.bytes("empty", ByteBuffer.allocate(0));
+            w.bytes("b", ByteBuffer.wrap(b));
+        }, false);
+        Counting count = new Counting();
+        ImageFile.Mapped m = ImageFile.openWhole(f, count, h -> "answer".equals(h.get("kind")));
+        assertThat(count.mapped.get()).isEqualTo(1);
+        ByteBuffer pa = m.bytes("a");
+        ByteBuffer pb = m.bytes("b");
+        byte[] ra = new byte[100];
+        byte[] rb = new byte[7];
+        pa.get(ra);
+        pb.get(rb);
+        assertThat(ra).isEqualTo(a);
+        assertThat(rb).isEqualTo(b);
+        assertThat(pa.isReadOnly()).isTrue();
+        assertThat(m.bytes("empty").remaining()).isZero();
+        assertThat(ImageFile.openWhole(f, count, h -> false)).isNull();
+        assertThat(count.mapped.get()).as("a refused header maps nothing").isEqualTo(1);
+    }
+
+    @Test
+    void aFileOfTwoGigabytesOrMoreIsRefusedWithWords(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("huge.ans");
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f.toFile(), "rw")) {
+            r.setLength(Integer.MAX_VALUE + 1L);                        // sparse
+        }
+        assertThatThrownBy(() -> ImageFile.openWhole(f, KeptImages.Mapper.JDK, h -> true)).isInstanceOf(java.io.IOException.class)
+                .hasMessageContaining("2 GB");
+    }
 }

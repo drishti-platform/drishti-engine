@@ -1487,6 +1487,9 @@ engine tck bench --engine <jar> [--id <engine id>] --cases <dir> --out <file> [-
    through the same stamp. It computes a request's canonical hash once and MAY carry it on the request (`Request.hash`, for the
    snapshot asked); `EngineContext.stamp` reuses a carried hash for that snapshot. The options' hash is computed once per instance.
    A host drops a snapshot's kept answers when its sessions close or go stale, and an engine's when its instance starts or shuts down.
+   A host MAY keep an answer's tables in memory it maps: such a table says `Table.inPlace()` (API 0.1.2), reads its cells in place, and its
+   array accessors copy the column, so a caller reads `Table.columns()` instead. A caller never releases such a table and holds it with no
+   lease; the host unmaps only when no table that reads the mapping is reachable (the answers outlive the sessions that built them).
 7. **The kit** has a major matching this specification's. Laws added in a minor are reported but do not fail an engine
    certified before them until the next major.
 
@@ -2013,6 +2016,13 @@ Normative. Where this section and an earlier one differ, this one wins and the e
    pinned (mapped, its file kept) until the session's leases end or the node exits. A view read after its lease ended
    refuses with `ENG-5024`, never crashes. An engine keeps nothing of an image beyond its session; a session's heap holds the skeleton
    it decodes from the image's byte parts only. [K: `image`, an answer equal whether its image was found or built]
+
+9. **Answer files** (API 0.1.2). A host that keeps an answer's tables in mapped memory writes them once to a file of its own, in the
+   image format of rule 8 (one whole mapping, each column's buffers laid out as Arrow does: validity bitmap, values, offsets and data,
+   a text column dictionary-coded when it repeats), in a folder beside the kept images that no other process and no later run reads: the
+   host empties it when it starts and when it closes. The file of an entry that leaves the answer cache is deleted at once; the mapping
+   lives on until the collector finds it unreachable, so an answer already handed to a caller reads to the end. A file is never rewritten
+   or truncated, and a name is not reused while its file exists.
 
 ## 19. The computation contract (draft 4; Drishti ENGINE_INTEGRATION_DESIGN section 18, EN-66 to EN-74, accepted 2026-11-22)
 

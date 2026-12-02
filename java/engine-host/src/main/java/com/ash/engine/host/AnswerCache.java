@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -47,12 +48,19 @@ public final class AnswerCache {
         private final String snapshot;
         private final ConcurrentMap<String, Object> shaped = new ConcurrentHashMap<>();
         private long bytes;
+        private final long mappedBytes;
 
         Kept(Answer answer, String engine, String snapshot, long bytes) {
             this.answer = answer;
             this.engine = engine;
             this.snapshot = snapshot;
             this.bytes = bytes;
+            this.mappedBytes = AnswerSpill.mappedBytes(answer);
+        }
+
+        /** The bytes of the answer file this entry's tables read in place (disk and page cache, never heap); 0 for an answer on the heap. */
+        public long mappedBytes() {
+            return mappedBytes;
         }
 
         public Answer answer() {
@@ -79,14 +87,42 @@ public final class AnswerCache {
     }
 
     private final LinkedHashMap<String, Kept> map = new LinkedHashMap<>(64, 0.75f, true);
+    /** The most spilled entries one host keeps: each is one mapping (Linux allows 65,530 a process). */
+    public static final int MAX_MAPPED_ENTRIES = 16_384;
+
     private volatile long maximum;
+    private volatile long maximumMapped;
+    private final int maximumMappedEntries;
+    private volatile Consumer<Kept> onEvict = k -> { };
     private long bytes;
+    private long mappedBytes;
+    private int mappedEntries;
     private long evictions;
     private long oversized;
 
     /** @param maximumBytes the most bytes kept (at least one entry is always kept) */
     public AnswerCache(long maximumBytes) {
+        this(maximumBytes, MAX_MAPPED_ENTRIES);
+    }
+
+    AnswerCache(long maximumBytes, int maximumMappedEntries) {
         this.maximum = Math.max(1, maximumBytes);
+        this.maximumMappedEntries = Math.max(1, maximumMappedEntries);
+    }
+
+    /**
+     * The hook called once for every entry that leaves the cache (evicted, removed, too heavy to keep, or the cache's own growth over
+     * its maximum), after the cache's monitor is released: the host drops the answer's file there ({@link AnswerSpill#drop}).
+     */
+    public void onEvict(Consumer<Kept> hook) {
+        this.onEvict = hook == null ? k -> { } : hook;
+    }
+
+    private void fire(List<Kept> left) {
+        Consumer<Kept> h = onEvict;
+        for (Kept k : left) {
+            h.accept(k);
+        }
     }
 
     /** The answer kept for {@code stampText}, or null. */
@@ -98,7 +134,17 @@ public final class AnswerCache {
      * Keeps a final answer under its own stamp for {@code engine} and {@code snapshot}; returns what is kept for that stamp (the one
      * already there when another caller kept it first), or null when the answer is not kept (interim, no stamp).
      */
-    public synchronized Kept put(Answer a, String engine, String snapshot) {
+    public Kept put(Answer a, String engine, String snapshot) {
+        List<Kept> left = new ArrayList<>();
+        Kept r;
+        synchronized (this) {
+            r = putLocked(a, engine, snapshot, left);
+        }
+        fire(left);
+        return r;
+    }
+
+    private Kept putLocked(Answer a, String engine, String snapshot, List<Kept> left) {
         if (a == null || a.stamp() == null || a.status() == com.ash.engine.Status.INTERIM) {
             return null;
         }
@@ -108,18 +154,32 @@ public final class AnswerCache {
             return have;
         }
         Kept k = new Kept(a, engine, snapshot, weigh(a) + key.length() * 2L + 160);
-        if (k.bytes > maximum) {                                        // kept, it would push every other entry out: not kept
+        long mx = maximumMapped;
+        if (k.bytes > maximum || mx > 0 && k.mappedBytes > mx) {        // kept, it would push every other entry out: not kept
             tooLarge(engine, k.bytes);
+            left.add(k);                                                // its file, if it has one, goes
             return null;
         }
         map.put(key, k);
         bytes += k.bytes;
-        trim();
+        mappedBytes += k.mappedBytes;
+        if (k.mappedBytes > 0) {
+            mappedEntries++;
+        }
+        trim(left);
         return k;
     }
 
     /** Counts {@code delta} more bytes for a kept answer (a value derived from it was added); trims when over the maximum. */
-    public synchronized void grow(Kept k, long delta) {
+    public void grow(Kept k, long delta) {
+        List<Kept> left = new ArrayList<>();
+        synchronized (this) {
+            growLocked(k, delta, left);
+        }
+        fire(left);
+    }
+
+    private void growLocked(Kept k, long delta, List<Kept> left) {
         if (map.get(k.answer.stamp().text()) != k) {
             return;                                                     // evicted meanwhile: nothing counted
         }
@@ -129,31 +189,72 @@ public final class AnswerCache {
         bytes += delta;
         if (k.bytes > maximum) {                                        // with what was derived from it, heavier than the whole cache
             map.remove(k.answer.stamp().text());
-            bytes -= k.bytes;
+            forget(k);
+            left.add(k);
             tooLarge(k.engine, k.bytes);
             return;
         }
-        trim();
+        trim(left);
+    }
+
+    /** Takes a removed entry out of the totals. */
+    private void forget(Kept k) {
+        bytes -= k.bytes();
+        mappedBytes -= k.mappedBytes;
+        if (k.mappedBytes > 0) {
+            mappedEntries--;
+        }
     }
 
     /** Removes every entry that {@code which} selects (an engine's, a snapshot's, a business date's); returns how many. */
-    public synchronized int removeIf(Predicate<Kept> which) {
-        int n = 0;
-        for (Iterator<Kept> it = map.values().iterator(); it.hasNext(); ) {
-            Kept k = it.next();
-            if (which.test(k)) {
-                it.remove();
-                bytes -= k.bytes();
-                n++;
+    public int removeIf(Predicate<Kept> which) {
+        List<Kept> left = new ArrayList<>();
+        synchronized (this) {
+            for (Iterator<Kept> it = map.values().iterator(); it.hasNext(); ) {
+                Kept k = it.next();
+                if (which.test(k)) {
+                    it.remove();
+                    forget(k);
+                    left.add(k);
+                }
             }
         }
-        return n;
+        fire(left);
+        return left.size();
     }
 
     /** Sets the most bytes kept (the host's memory budget gives each cache its share) and trims to it. */
-    public synchronized void maximum(long maximumBytes) {
-        this.maximum = Math.max(1, maximumBytes);
-        trim();
+    public void maximum(long maximumBytes) {
+        List<Kept> left = new ArrayList<>();
+        synchronized (this) {
+            this.maximum = Math.max(1, maximumBytes);
+            trim(left);
+        }
+        fire(left);
+    }
+
+    /** Sets the most mapped bytes kept (disk and page cache, never heap; 0: no bound) and trims to it. */
+    public void maximumMapped(long maximumBytes) {
+        List<Kept> left = new ArrayList<>();
+        synchronized (this) {
+            this.maximumMapped = Math.max(0, maximumBytes);
+            trim(left);
+        }
+        fire(left);
+    }
+
+    public long maximumMapped() {
+        return maximumMapped;
+    }
+
+    /** The bytes of answer files the kept entries read in place. */
+    public synchronized long mappedBytes() {
+        return mappedBytes;
+    }
+
+    /** The kept entries that read an answer file. */
+    public synchronized int mappedEntries() {
+        return mappedEntries;
     }
 
     public long maximum() {
@@ -205,12 +306,14 @@ public final class AnswerCache {
         return new long[] {n, b};
     }
 
-    private void trim() {
+    private void trim(List<Kept> left) {
         Iterator<Kept> it = map.values().iterator();
-        while (bytes > maximum && map.size() > 1 && it.hasNext()) {
+        while ((bytes > maximum || maximumMapped > 0 && mappedBytes > maximumMapped || mappedEntries > maximumMappedEntries)
+                && map.size() > 1 && it.hasNext()) {
             Kept k = it.next();
             it.remove();
-            bytes -= k.bytes();
+            forget(k);
+            left.add(k);
             evictions++;
         }
     }
@@ -221,6 +324,10 @@ public final class AnswerCache {
         for (Table t : a.tables()) {
             int rows = t.rows();
             b += 64;
+            if (t.inPlace()) {                                          // read from a mapped file: only the handles are on the heap
+                b += 512 + 96L * t.schema().columns().size();
+                continue;
+            }
             for (ColumnSchema c : t.schema().columns()) {
                 b += 16;
                 switch (c.carrier()) {

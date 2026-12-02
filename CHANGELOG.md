@@ -1,6 +1,20 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Engine. Proprietary: see LICENSE. -->
 # Changelog
 
+## 0.1.2 (unreleased)
+
+Answers off the heap (i9c, Fable plan i9c-kernel-specs 1.4). Additive; a 0.1.2 host runs engines built for 0.1.1 and 0.1 unchanged.
+
+- `engine-api`: `Table.inPlace()` (true when the host reads the table's cells from mapped memory; the five array accessors of such a table
+  copy the column), `Table.columns()` (the table as `Columns`, a view over the arrays for a heap table), `Columns.list(column, row)` (a list
+  cell as a read-only `DoubleBuffer`, null for a null cell).
+- `engine-host`: `AnswerFiles` writes an answer's tables to one file in the image format and reads them back in place; `AnswerSpill` spills
+  an answer whose heap weight passes a threshold and deletes the file when the cache lets the entry go (the mapping is left to the
+  collector, never unmapped by a call); `AnswerCache` weighs an in-place table by its handles, bounds the mapped bytes and the mapped
+  entries (`MAX_MAPPED_ENTRIES` 16,384), and reports every entry that leaves through `onEvict`; `ImageFile.openWhole` maps a file once and
+  `ImageFile.write(..., durable)` can skip the final force.
+- Specification 13 rule 6 and 18 rule 9.
+
 ## 0.1.1 (2026-12-02)
 
 The artefact version is the engine API version (`EngineApi.VERSION` is read from a filtered resource); engines declaring `api: "0.1.1"` need a 0.1.1 host.

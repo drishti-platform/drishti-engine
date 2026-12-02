@@ -79,6 +79,15 @@ public final class ImageFile {
      * file of the same name). IOException for the disk; the builder's own EngineException as thrown.
      */
     public static void write(Path file, Map<String, Object> header, Kept.ImageBuilder builder) throws IOException, EngineException {
+        write(file, header, builder, true);
+    }
+
+    /**
+     * As {@link #write(Path, Map, Kept.ImageBuilder)}; {@code durable} false skips the final {@code force}: for a file a run owns and
+     * no later run reads (the answers folder), where a crash loses nothing that is not rebuilt.
+     */
+    public static void write(Path file, Map<String, Object> header, Kept.ImageBuilder builder, boolean durable)
+            throws IOException, EngineException {
         Path part = file.resolveSibling(file.getFileName() + ".part");
         try {
             Files.createDirectories(file.getParent());
@@ -99,7 +108,9 @@ public final class ImageFile {
                 ByteBuffer head = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
                 head.put(MAGIC.getBytes(StandardCharsets.US_ASCII)).putLong(at).putLong(hb.length).flip();
                 write(ch, head, 0);
-                ch.force(true);
+                if (durable) {
+                    ch.force(true);
+                }
             }
             Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } finally {
@@ -119,43 +130,57 @@ public final class ImageFile {
         return open(file, mapper, accept, PIECE_BYTES);
     }
 
+    /**
+     * Maps the whole file once (one region; the file is under 2 GB, else an IOException in words) when it is an image {@code accept}
+     * takes; null otherwise. Each part is a read-only little-endian slice of that region. Only bytes parts are offered: a vector part is
+     * an IOException. The caller decides when the region is released; a caller that leaves it to the garbage collector never calls
+     * {@link Mapped#release()}.
+     */
+    public static Mapped openWhole(Path file, KeptImages.Mapper mapper, Predicate<Map<String, Object>> accept) throws IOException {
+        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ)) {
+            long size = ch.size();
+            if (size >= Integer.MAX_VALUE) {
+                throw new IOException("the image " + file.getFileName() + " holds " + size + " bytes: a whole mapping is under 2 GB");
+            }
+            Map<String, Object> header = header(ch, size, accept);
+            if (header == null) {
+                return null;
+            }
+            KeptImages.Region r = mapper.map(ch, 0, size);
+            List<KeptImages.Region> regions = List.of(r);
+            try {
+                ByteBuffer whole = r.buffer().order(ByteOrder.LITTLE_ENDIAN);
+                Map<String, Part> parts = new LinkedHashMap<>();
+                Map<String, List<ByteBuffer>> pieces = new LinkedHashMap<>();
+                for (Object o : (List<?>) header.get("parts")) {
+                    Part p = part((Map<?, ?>) o, size);
+                    if (!"bytes".equals(p.kind())) {
+                        throw new IOException("the part " + p.name() + " is " + p.kind() + ": a whole mapping offers bytes parts only");
+                    }
+                    parts.put(p.name(), p);
+                    ByteBuffer slice = whole.duplicate().position((int) p.offset()).limit((int) (p.offset() + p.length())).slice();
+                    pieces.put(p.name(), p.length() == 0 ? List.of() : List.of(slice.order(ByteOrder.LITTLE_ENDIAN)));
+                }
+                return new Mapped(file, size, Collections.unmodifiableMap(header), Collections.unmodifiableMap(parts), pieces, regions);
+            } catch (IOException | RuntimeException e) {
+                r.release().run();
+                throw e;
+            }
+        }
+    }
+
     static Mapped open(Path file, KeptImages.Mapper mapper, Predicate<Map<String, Object>> accept, long pieceBytes) throws IOException {
         List<KeptImages.Region> regions = new ArrayList<>();
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ)) {
             long size = ch.size();
-            if (size < 24) {
-                return null;
-            }
-            ByteBuffer head = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
-            ch.read(head, 0);
-            head.flip();
-            byte[] magic = new byte[MAGIC.length()];
-            head.get(magic);
-            if (!MAGIC.equals(new String(magic, StandardCharsets.US_ASCII))) {
-                return null;                                            // not an image of this form
-            }
-            long at = head.getLong();
-            long len = head.getLong();
-            if (at < ALIGN || len <= 0 || len > Integer.MAX_VALUE || at + len > size) {
-                return null;
-            }
-            ByteBuffer hb = ByteBuffer.allocate((int) len);
-            while (hb.hasRemaining() && ch.read(hb, at + hb.position()) > 0) {
-                // read the whole header
-            }
-            Map<String, Object> header = StrictYaml.readMap(new String(hb.array(), StandardCharsets.UTF_8));
-            if (!accept.test(header)) {
+            Map<String, Object> header = header(ch, size, accept);
+            if (header == null) {
                 return null;
             }
             Map<String, Part> parts = new LinkedHashMap<>();
             Map<String, List<ByteBuffer>> pieces = new LinkedHashMap<>();
             for (Object o : (List<?>) header.get("parts")) {
-                Map<?, ?> m = (Map<?, ?>) o;
-                Part p = new Part(String.valueOf(m.get("name")), String.valueOf(m.get("kind")), ((Number) m.get("rows")).intValue(),
-                        ((Number) m.get("width")).intValue(), ((Number) m.get("offset")).longValue(), ((Number) m.get("length")).longValue());
-                if (p.offset() < ALIGN || p.length() < 0 || p.offset() + p.length() > at) {
-                    throw new IOException("the part " + p.name() + " lies outside the file");
-                }
+                Part p = part((Map<?, ?>) o, size);
                 parts.put(p.name(), p);
                 pieces.put(p.name(), map(ch, mapper, p, pieceBytes, regions));
             }
@@ -164,6 +189,41 @@ public final class ImageFile {
             regions.forEach(r -> r.release().run());
             throw e;
         }
+    }
+
+    /** The header of the image in {@code ch} when it is of this form and {@code accept} takes it; null otherwise. */
+    private static Map<String, Object> header(FileChannel ch, long size, Predicate<Map<String, Object>> accept) throws IOException {
+        if (size < 24) {
+            return null;
+        }
+        ByteBuffer head = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
+        ch.read(head, 0);
+        head.flip();
+        byte[] magic = new byte[MAGIC.length()];
+        head.get(magic);
+        if (!MAGIC.equals(new String(magic, StandardCharsets.US_ASCII))) {
+            return null;                                                // not an image of this form
+        }
+        long at = head.getLong();
+        long len = head.getLong();
+        if (at < ALIGN || len <= 0 || len > Integer.MAX_VALUE || at + len > size) {
+            return null;
+        }
+        ByteBuffer hb = ByteBuffer.allocate((int) len);
+        while (hb.hasRemaining() && ch.read(hb, at + hb.position()) > 0) {
+            // read the whole header
+        }
+        Map<String, Object> header = StrictYaml.readMap(new String(hb.array(), StandardCharsets.UTF_8));
+        return accept.test(header) ? header : null;
+    }
+
+    private static Part part(Map<?, ?> m, long size) throws IOException {
+        Part p = new Part(String.valueOf(m.get("name")), String.valueOf(m.get("kind")), ((Number) m.get("rows")).intValue(),
+                ((Number) m.get("width")).intValue(), ((Number) m.get("offset")).longValue(), ((Number) m.get("length")).longValue());
+        if (p.offset() < ALIGN || p.length() < 0 || p.offset() + p.length() > size) {
+            throw new IOException("the part " + p.name() + " lies outside the file");
+        }
+        return p;
     }
 
     /** One part's pieces: whole rows each, at most {@code pieceBytes} (one row at least); a bytes part whole. */
