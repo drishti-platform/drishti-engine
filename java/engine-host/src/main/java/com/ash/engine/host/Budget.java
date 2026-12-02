@@ -222,7 +222,7 @@ public final class Budget implements MemoryBudget {
         long u = used.get();
         String of = pool == null ? mb(limit) : mb(limit) + " (its floor; " + mb(pool.used()) + " of the engines' " + mb(pool.total()) + " are held)";
         return new EngineException("ENG-5002", Kind.LIMIT, "the memory budget cannot give " + mb(bytes) + " for " + what + ": " + mb(u)
-                + " of " + of + " are held; " + tail + ". Ask again later, or raise the engine's memory limit.");
+                + " of " + of + " are held; " + tail + ". The budget figures are on the engine card.");
     }
 
     private static String mb(long b) {
