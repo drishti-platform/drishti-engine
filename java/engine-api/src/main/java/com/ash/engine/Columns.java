@@ -58,6 +58,14 @@ public interface Columns {
     /** A {@link Carrier#FLAG} cell; false when the cell is null. */
     boolean flag(String column, int row);
 
+    /**
+     * API 0.1.2: a {@link Carrier#LIST} cell: the row's doubles, read-only, null when the cell is null. Another carrier's column is an
+     * {@link IllegalArgumentException}.
+     */
+    default DoubleBuffer list(String column, int row) {
+        throw new IllegalArgumentException(column + " is not a list column");
+    }
+
     /** True when the cell holds no value. */
     boolean isNull(String column, int row);
 
