@@ -1282,10 +1282,12 @@ public final class EngineException extends Exception {
 | `ENG-1012` | REFUSED | trust is `pinned` and the engine file has no pin, or no certificate beside the JAR matches it |
 | `ENG-1013` | REFUSED | an option is unknown or outside what is allowed |
 | `ENG-1014` | REFUSED | the installation's licence does not grant the engine's `product` (the engine, its version and file, and the product, in the words) |
+| `ENG-1016` | REFUSED | an engine's explicit `limits.memory-mb` does not fit the engines pool (or the explicit slices sum over it): the engine is switched off, with the figures in the words (8.5 rule 6) |
 | `ENG-1017` | UNAVAILABLE | a lifecycle call (creation, `init`, `start`; `suspend`, `resume`, `shutdown`) did not return within `limits.start-timeout` (7.1 rule 9): the step and the bound in the words; the instance is `FAILED` (`SHUTDOWN` for a late shutdown) |
 | `ENG-1018` | REFUSED | a class of the JAR references `System.exit`, `Runtime.exit` or `Runtime.halt`: found at discovery (the JAR is blocked, nothing of it runs); the classes are named |
 | `ENG-2001` | REFUSED | an input name the descriptor does not declare |
 | `ENG-2003` | REFUSED | a column the input does not declare was asked for |
+| `ENG-2010` | UNAVAILABLE | a kept image (18 rule 8) was released while a session leased it, or cannot be read or written (the image and the cause in the words); ask again |
 | `ENG-2011` | REFUSED | a required input has no conforming kind |
 | `ENG-2012` | REFUSED | several kinds conform to an input and the file names none |
 | `ENG-2013` | REFUSED | a bound table does not meet the contract (the first differences in the words) |

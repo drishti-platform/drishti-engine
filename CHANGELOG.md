@@ -1,7 +1,9 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Engine. Proprietary: see LICENSE. -->
 # Changelog
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-02)
+
+The artefact version is the engine API version (`EngineApi.VERSION` is read from a filtered resource); engines declaring `api: "0.1.1"` need a 0.1.1 host.
 
 Kit laws (2026-12-01, i9b, Fable plan kit-laws-0.1.1; what changes for an engine author):
 
@@ -22,6 +24,34 @@ Kit laws (2026-12-01, i9b, Fable plan kit-laws-0.1.1; what changes for an engine
 Session grace (2026-12-01, i9b P1): `Sessions` keeps a snapshot used within a grace (`snapshot.grace-seconds`, default 120, 0 none; `Sessions.grace`)
 past `hot`: two people on two dates with `hot: 1` no longer close each other's session at every ask. The snapshot leaves at the first use
 after the grace; the bytes (`target`, `yieldWarm`, `yieldPinned`, i.e. the memory budget) ignore the grace and close it at once.
+
+Versions and the API floor (i9b M2, M3): `engine-api` 0.1.1, additive: `Session.trim(bytes)`, `EngineBase`, `Columns` and
+`InputTable.columns`, `DoubleVectors`/`FloatVectors.length`, `VectorViews.indexed`, `Workers`/`Worker`/`WorkerSpec` and
+`EngineContext.workers()`, `Health.with`/`livePaused`/`livePausedOnly`, `Health.State.severity`/`worst`. A descriptor admits
+`major.minor.patch`; a 0.1 descriptor keeps loading, a 0.1.1 one is refused by a 0.1 host in words (`ENG-1002`).
+`META-INF/drishti-engine/api-since.txt` names the version that added each type or member; the kit proves a descriptor's api is not
+below what the JAR's classes use.
+
+Scan and exemptions (i9b M7): the kit's scan is split into contained, deterministic and static state; an exemption file in the JAR
+(`META-INF/drishti-engine/scan-exemptions.txt`: class member : reason) only shrinks, and a stale exemption fails. The static rules
+(FORBIDDEN) now refuse `Runtime.maxMemory/totalMemory/freeMemory` and the temp-file creators (`File.createTempFile`,
+`Files.createTemp*`): engines take their budgets and a work folder from the host.
+
+Host: Java workers and jobs start with `-Djava.io.tmpdir=<their work tmp>`. A JAR that references `System.exit`, `Runtime.exit` or
+`Runtime.halt` is refused at discovery (`ENG-1018`; nothing of it runs). Discovery reads services, descriptors and class-file string
+constants only; no class is loaded before first creation (`ENG-1003`, `ENG-1004`). `Lifecycles` frees its gate before the waiter
+wakes (a transition right after another completed was refused `ENG-5020`). `ENG-5002` says what happened and points to the budget
+figures on the engine card. `Budget` is a floor with a loan inside an engines pool; `limits.memory-share`, `snapshot.pinned`,
+`limits.start-timeout`; `ENG-1016` for explicit `memory-mb` slices that sum over the pool; `ENG-2010` for a kept image released
+while leased or unreadable.
+
+Breaking, host and kit surface (engines are not affected; hosts and kit users are): `EngineJar.Registered` is a class (it was a
+record) and loads its engine class lazily; `com.ash.engine.tck.ClassFiles` moved to `engine-host` (one reader of class files);
+`EngineInstance` lifecycle methods are no longer `synchronized`. The api-surface baselines are regenerated.
+
+Rachana pin: 1.3.0 (`kit.provides.rachana` 1.3; `rachana-core` for the kit's EL oracle).
+
+## 0.1.0 (2026-11-30)
 
 i9a lane O (2026-11-29): `Platform.PREFIXES` gains `org.bytedeco.` (JavaCPP and OpenBLAS provided by the host, one copy per JVM, parent-first;
 specification 17.1 rule 2, 17.2 rule 4); `EngineJarTest` covers it. The api-surface baseline is unchanged (the constant's type is).

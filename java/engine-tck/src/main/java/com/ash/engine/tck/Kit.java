@@ -41,7 +41,7 @@ public final class Kit {
         return p;
     }
 
-    /** The kit's version ({@code 0.1.0-SNAPSHOT}). Its major is the specification's. */
+    /** The kit's version ({@code 0.1.1}). Its major is the specification's. */
     public static String version() {
         return P.getProperty("version", "0.0.0");
     }

@@ -27,9 +27,9 @@
     "version": "0.2.0",
     "configurations": [
       {"type": "java", "name": "Engine: run kit (sample)", "request": "launch", "mainClass": "com.ash.engine.tck.Main", "projectName": "engine-tck", "cwd": "${workspaceFolder:engine}/java",
-       "args": "tck run --engine ${workspaceFolder:engine}/java/engine-sample/target/engine-sample-0.2.0-SNAPSHOT.jar --cases ${workspaceFolder:engine}/java/engine-sample/tck/cases --out ${workspaceFolder:engine}/java/engine-sample/target/kit"},
+       "args": "tck run --engine ${workspaceFolder:engine}/java/engine-sample/target/engine-sample-0.1.1.jar --cases ${workspaceFolder:engine}/java/engine-sample/tck/cases --out ${workspaceFolder:engine}/java/engine-sample/target/kit"},
       {"type": "java", "name": "Engine: bench kit (sample)", "request": "launch", "mainClass": "com.ash.engine.tck.Main", "projectName": "engine-tck", "cwd": "${workspaceFolder:engine}/java",
-       "args": "tck bench --engine ${workspaceFolder:engine}/java/engine-sample/target/engine-sample-0.2.0-SNAPSHOT.jar --cases ${workspaceFolder:engine}/java/engine-sample/tck/cases --out ${workspaceFolder:engine}/java/engine-sample/target/bench.jsonl --asks 200"}
+       "args": "tck bench --engine ${workspaceFolder:engine}/java/engine-sample/target/engine-sample-0.1.1.jar --cases ${workspaceFolder:engine}/java/engine-sample/tck/cases --out ${workspaceFolder:engine}/java/engine-sample/target/bench.jsonl --asks 200"}
     ]
   }
 }
