@@ -324,6 +324,9 @@ public interface Session extends AutoCloseable {
     /** Thread-safe: called for many requests at once. Never returns null. */
     Answer ask(Request request, Control control) throws EngineException;
 
+    /** API 0.1.1: give back up to about this much warm heap state (rebuilt or mapped at the next ask); answers what was released. */
+    default long trim(long bytes) { return 0; }
+
     /** Idempotent. After it, memoryBytes() is 0 and no thread of the host's executor still runs this session's work. */
     @Override void close();
 }
@@ -393,6 +396,9 @@ public interface EngineContext {
 
     /** The host's kept images (18 rule 8). A host without them answers Kept.NONE: nothing found, each build an image of its own. */
     default Kept kept() { return Kept.NONE; }
+
+    /** The host's worker seam (5.4, API 0.1.1): the only way an engine has a process. A host without it answers Workers.NONE. */
+    default Workers workers() { return Workers.NONE; }
 }
 
 /** Images an engine builds from a session's inputs and reads many times, kept once in memory the host owns (18 rule 8). */
@@ -513,6 +519,43 @@ public interface Control {
 
 An engine MUST call `check()` at least once per batch read and at least once per declared `cancel-latency` of work. [K]
 
+### 5.4 `Workers` (engine API 0.1.1)
+
+```java
+public interface Workers {                      // EngineContext.workers(): the host's one supervisor, seen by the engine
+    Worker start(WorkerSpec spec) throws EngineException;
+    default Set<String> offers() { return Set.of(); }   // python, java, fork, warm, standard, strict: what this host has
+    Workers NONE = ...;                         // every start is ENG-7005 "this host starts no worker processes"
+}
+public interface Worker extends AutoCloseable { // a supervised set of 0..max processes of one spec; thread-safe
+    byte[] call(String requestId, String op, byte[] body, RequestClass c, Control control) throws EngineException;
+    default byte[] call(String op, byte[] body, RequestClass c, Control control) throws EngineException { ... }
+    void cancel(String requestId);  void kill(String why);  Status status();  @Override void close();
+    record Status(String state, String words, int processes, int busy, int waiting, long exits, Integer lastExit, long calls) {}
+}
+public record WorkerSpec(String name, Kind kind /* PYTHON, JAVA */, String entry /* module or main class */, List<String> args,
+    List<String> codePath /* under workDir() */, int min, int max, String mode /* auto, fork, warm */, String isolation /* standard, strict */,
+    long memoryBytes, int cpuSeconds, int recycleAfter, Duration idleStop, Duration startTimeout, double batchShare) {}
+```
+
+1. An engine MUST NOT start a process itself (8.4); it asks the host's supervisor through `workers()`. A `WorkerSpec` is a plain value: it
+   holds no host object and names no path outside `workDir()` (a refusal in words). The host resolves the interpreter (the engine names
+   none), builds the command (the interpreter or the JDK with arguments only), and starts, watches, restarts and ends the processes.
+2. The host owns the channel (frames with call ids, the wire version said in the worker's first frame, `ready`; another version is
+   `ENG-7002`), the ready wait (`startTimeout`; a late start is `ENG-7001` and is not counted as an exit), the exit watch, kills by exact
+   process, restarts with back-off and a breaker (three exits within a minute leave the set `failed` in words, shown in the engine's
+   health; the engine is not quarantined), the fair queue (interactive, then event, then batch within `batchShare` of `max`), `min` and
+   `max`, idle stop and recycle. A call blocks the engine's thread to the control's deadline; a cancelled or late call is cancelled in the
+   worker, then its process is killed if it does not stop (`ENG-5010`, `ENG-5011`). A process that exits under a call is `ENG-7001`
+   (UNAVAILABLE) with `retry-after-seconds`.
+3. A worker ends itself when its standard input closes (the host is gone) and when a call runs well past its deadline; after a crash of
+   the host, the next start kills only a recorded process whose start instant matches the record, never by name.
+4. `offers()` is what the host's operating system has (the strict sandbox: Linux; a fork per call: Linux and macOS). An engine resolves
+   `auto` and its defaults from it, never from a system property. A kind, mode or isolation the host lacks is refused in words
+   (`ENG-7004` for a sandbox, `ENG-7001` for an interpreter it lacks or refuses).
+5. A host without the seam gives `Workers.NONE`: an engine that needs a worker refuses `init` in words and is off on that host; the
+   host's start goes on. The kit's law `workers` proves it. An engine that calls `workers()` declares `api: "0.1.1"`.
+
 ## 6. The descriptor
 
 ### 6.1 Place and form
@@ -529,7 +572,7 @@ not name the engine's class: the JAR's `META-INF/services/com.ash.engine.Engine`
 | `id`, `version`, `title`, `about` | yes | identity; `version` is semantic |
 | `publisher` | yes | `{ id, name }` |
 | `product` | yes | the product id the engine belongs to (a name: `drishti-risk`); a host's licence must grant it for the engine to start (`ENG-1014`, 17.8). Several engines of one JAR usually share it |
-| `api` | yes | the `major.minor` of `engine-api` the JAR was compiled against: `"1.4"` (17.5). DELETED: the range form of draft 1 |
+| `api` | yes | the `engine-api` whose API the JAR uses: `"1.4"`, or below 1.0 a patch that added it: `"0.1.1"` (17.5). DELETED: the range form of draft 1 |
 | `platform` | | `{ tools, lake, rachana }`: the `major.minor` of each family library the JAR references (17.5) |
 | `entry` | | **DELETED** (draft 2): the class is registered for `ServiceLoader` (17.2) |
 | `worker` | | `python:<module>:<Class>`: a non-Java engine carried in the JAR's resources and run by the process binding (14.1); such an engine registers no Java class |
@@ -573,6 +616,7 @@ not name the engine's class: the JAR's `META-INF/services/com.ash.engine.Engine`
 | `params` | | the parameter names it accepts (default: none) |
 | `needs` | | the inputs it cannot be answered without (default: all required inputs) |
 | `needs-any` | | optional inputs that supply the same thing two ways (`[ pnl-vector, scenario-pv ]`): it cannot be answered without at least one of them; when none is given, its missing line names one of them |
+| `optional` | | the inputs it reads when they are given and is answered without (its figures may differ; 8.2 rule 5). An input is in at most one of `needs`, `needs-any`, `optional` |
 | `key` | for `table`, `series` | key columns |
 | `order` | | columns the rows are sorted by (default: the key) |
 | `axis` | for `series` | the ordering column |
@@ -686,6 +730,7 @@ handed through unchanged (a host masks it for a viewer who has that input column
       "params": { "type": "array", "items": { "$ref": "#/$defs/name" } },
       "needs": { "type": "array", "items": { "$ref": "#/$defs/name" } },
       "needs-any": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/name" } },
+      "optional": { "type": "array", "items": { "$ref": "#/$defs/name" } },
       "key": { "type": "array", "items": { "type": "string" } },
       "order": { "type": "array", "items": { "type": "string" } },
       "axis": { "type": "string" },
@@ -698,8 +743,9 @@ handed through unchanged (a host masks it for a viewer who has that input column
 
 ### 6.4 Rules the schema cannot say
 
-1. Every name in an output's `params` MUST be in `params`; every name in `needs`, `needs-any` and `partition.input` in `inputs`;
-   `needs-any` names at least two inputs, none of them required. [K]
+1. Every name in an output's `params` MUST be in `params`; every name in `needs`, `needs-any`, `optional` and `partition.input` in `inputs`;
+   `needs-any` names at least two inputs, none of them required; `optional` names only inputs that are not required, none also in the
+   output's `needs` or `needs-any`. [K]
 2. `explain` and `workbook` MUST be listed when any column has `measure: true`. [K]
 3. Every option, parameter, input, output and column MUST have words (`about`, `label` or `help`). [K]
 4. `key` columns MUST be non-nullable and MUST NOT be measures. [K]
@@ -711,6 +757,8 @@ handed through unchanged (a host masks it for a viewer who has that input column
 9. **The exact-path option.** When any `number` column declares `exact: relative:<x>`, exactly one option MUST declare
    `forces: exact-path`; it is of type `bool`, and set `true` it makes every such column `bits` (8.1 rules 4 and 6). No option
    declares it otherwise, and a parameter never does. The kit finds the option by this declaration and by nothing else. [K]
+10. Every input that is not required MUST be named by at least one output's `needs`, `needs-any` or `optional`. [K]
+11. No two outputs' `OUT_` or `KEY_` names (8.3 rule 5) are equal. [K]
 
 ## 7. Lifecycle
 
@@ -737,12 +785,27 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
    twice the declared cancel-latency plus 50 ms. [K]
 4. `resume()` returns to `RUNNING`; nothing is lost, and the same request gets the same answer, bit for bit. [K]
 5. `shutdown()` closes every session first (the host's duty), then releases everything. It is allowed in any state, also after a failed
-   `init`, and is idempotent. After it no thread of the engine runs and no file of the engine remains under `workDir()`. [K]
+   `init`, and is idempotent. Before it the host stops new requests, waits a bounded time for the calls in flight (the cancel latency,
+   then a cancel, then the cancel latency again) and closes only the sessions no call holds; a session a call still holds, or one still
+   opening, is **abandoned** (`Sessions.abandon`): it is closed when that call (or open) ends, never under it, and the memory the host
+   mapped for it stays mapped (**pinned**, shown by the host) until then or until the node exits. After it no thread of the engine runs and no file of the engine remains under `workDir()`. [K]
 6. An illegal call (`start` on `NEW`, `resume` on `RUNNING`, `init` twice, anything after `SHUTDOWN` but `shutdown`) is refused by the host as
    `ENG-5020` (`REFUSED`) and changes nothing. A request or a session on a `SUSPENDED` instance is refused as `ENG-5023` (`REFUSED`) with
    the word "suspended" and, when given, the reason (an administrator's, a licence's or a version's). The engine is not asked.
 7. A host suspends for an administrator's request and when a licence or a version change makes the engine's `product` or version
    unavailable until it is renewed or replaced; it resumes when the cause is gone. A replaced version is a `shutdown` and a new instance.
+8. `com.ash.engine.EngineBase` (engine-api) implements this section, 7.4 and 7.5 once: the state and the rules of the table (a call out
+   of order is `ENG-5020` and changes nothing, also inside the engine), the meter, the descriptor read from the JAR's own file, a hook
+   that throws leaving the engine `FAILED` with its words, `health()` and `stats()`, and `requireServing()` (`ENG-5023` when suspended,
+   `ENG-5020` otherwise). An engine SHOULD extend it and write only its hooks (`onInit`, `onStart`, `onSuspend`, `onResume`,
+   `onShutdown`), its sessions and, when it can be impaired while running, `healthReasons()`.
+9. A host runs every lifecycle call of an engine (its creation, `init`, `start`, `suspend`, `resume`, `shutdown`) on a thread of the
+   engine's own (`drishti-engine-<id>-life`), outside every lock of the host, and waits at most `limits.start-timeout` (9.1; default
+   60 s) for each. A late call leaves the instance `FAILED` in words (`ENG-1017`: "market-risk did not start within 60 s (in init); its
+   start thread still runs"); the thread is interrupted once and, if it never ends, left and counted; whatever the late call returns is
+   discarded (the engine shut down on that thread). A late `shutdown` leaves the instance `SHUTDOWN`, what it holds pinned. A second
+   transition while one runs is `ENG-5020` at once ("is starting; ask again"). An administrator's start makes a new instance beside a
+   stuck one. Engines start beside each other; a slow or broken one never stops the host's start. [host]
 
 ### 7.2 Session
 
@@ -773,8 +836,18 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
    named through `Control.progress` while opening, and a retry time (HTTP 503 with `Retry-After`). The open goes on; the
    next request finds it opening or ready. A host's own preparation (a `prepare` ask, class EVENT) waits for the open.
 6. Session state an engine derives from its inputs (books, measures, a viewer's row selection) is allowed: it is counted in
-   `memoryBytes`, has no eviction of its own and is released at `close` (8.6 rule 5). Anything meant to outlive the session is
-   an answer (the host's cache) or a kept image (18 rule 8).
+   `memoryBytes` and released at `close` (8.6 rule 5). Its warm part (state the session rebuilds or maps again at the next ask that
+   needs it, never what the session was opened for) is given back by `trim(bytes)` when the host is short of memory: called outside
+   every lock of the host, concurrently with asks (a running ask keeps what it reads); it answers the bytes released and
+   `memoryBytes` falls by as much (API 0.1.1; the default gives nothing). Anything meant to outlive the session is an answer (the
+   host's cache) or a kept image (18 rule 8).
+7. State by bytes (a host's policy, [host]). The shared sessions of the pinned snapshots (`snapshot.pinned`, 9.1: the newest and the
+   previous date, moved when the newest moves) stay while any other session exists; every other session is warm, kept while there is
+   room, least recently used first out. `snapshot.hot` and `snapshot.viewers` are upper limits; below them the bytes decide. A
+   reservation that does not fit asks for room before it refuses, outside every lock, at most twice: the engine's warm sessions no
+   call holds, then `trim` on its other sessions, then what other engines borrowed over their floor (8.5 rule 6), then its pinned
+   sessions no call holds (previous before newest); then `ENG-5002`, whose words say what was given back and what running calls
+   hold. A session a call holds is never closed; a refusal is not a quarantine.
 
 ### 7.3 Request
 
@@ -787,6 +860,11 @@ Every engine implements five lifecycle methods: `init`, `start`, `suspend`, `res
 | `LIMIT` | throws kind `LIMIT` (a budget, a size bound it declares) |
 | `CANCELLED`, `TIMED_OUT` | `Control.check()` threw; the engine lets it pass |
 | `FAILED` | any other exception; its text goes to the host's log only |
+
+The host's call into the engine is the boundary for errors: any exception other than `EngineException`, a linkage error and a stack
+overflow fail that call only (`ENG-9000`); an out-of-memory error or another error of the virtual machine **quarantines** the instance
+(`ENG-5027`): it is `FAILED` with the words, every later request is refused with `ENG-5027`, its sessions are abandoned (never closed:
+a call may still run on them; `EngineInstance.onQuarantine` is the host's one hook for it, 7.1 rule 5), and only a new instance (an administrator's start or a node restart) serves again.
 
 ### 7.4 Health
 
@@ -807,6 +885,16 @@ values), and `checkedAt` read from the context's clock.
    in any state and from any thread, also while a request runs, and returns within 50 ms. [K]
 3. The host owns the lifecycle state. When an engine's verdict contradicts it, the host reports the corrected verdict (`DEGRADED` while
    running, otherwise the state's own) and adds its words to the reasons; an engine whose `health()` throws is `DEGRADED` while running.
+   A suspended instance gives the suspension's words and a failed one its failure's. The host calls every `health()` apart from the
+   other engines' and bounds the call (rule 2's 50 ms): a call still unanswered at the next poll makes the engine `DEGRADED` with words
+   that begin "health check late".
+4. **One shape for every part.** `Health` is also the health of a connector, a module and a pack in a host. `State.severity()` orders
+   the verdicts explicitly (UP 0, DEGRADED 1, SUSPENDED 2, DOWN 3) and `State.worst` takes the more serious of two. Per-check detail is
+   the reasons: one line per failed check, each starting with the check's name. A part rolls up into what depends on it with
+   `Health.with(part, prefix)`: the worse state, the part's reasons after the parent's with the prefix; an UP part changes nothing; a
+   `SUSPENDED` part counts as `DEGRADED` (a suspension is an administrator's act on that part, never a failure of its parent). A part
+   whose only reason is `Health.livePaused(..)` (the words begin "live updates paused") shows `DEGRADED` on its own row and is skipped by
+   every roll-up, so a site without a broker is not degraded overall.
 
 ### 7.5 Stats
 
@@ -836,9 +924,11 @@ minutes), and the gauges and times below.
 ### 7.6 What the host does with them
 
 1. The host polls `health()` and `stats()` of every instance on its own schedule (`HealthBoard`), keeps the last answer of each, and
-   serves its health page, its metrics and its API from that memory; a page view never calls an engine.
-2. It aggregates: one entry per instance, the worst state overall (`DOWN` over `DEGRADED` over `SUSPENDED` over `UP`), and the host's own
-   counters of refused-before-engine requests beside the engine's.
+   serves its health page, its metrics and its API from that memory; a page view never calls an engine. It MUST poll each engine apart
+   from the others and bound each call (7.4 rule 3): one hanging check never delays the others' polls. At most one call per engine is
+   in flight; a late answer keeps the last verdict once, and a call still running at the next poll is `DEGRADED` ("health check late").
+2. It aggregates: one entry per instance, the roll-up of all of them (7.4 rule 4: `DOWN` over `DEGRADED`; a suspended engine reads
+   `DEGRADED` overall), and the host's own counters of refused-before-engine requests beside the engine's.
 3. A pack that binds an input or an output of an engine (section 10) depends on it: while that engine is `DOWN` or `SUSPENDED`, each
    dependent pack reports `DEGRADED` with the engine named in the reasons, and the engine's absence behaviour (10.3) applies.
 4. The same two methods are the obligation of every engine in the family, and the host's pack and connector health follows the same shape.
@@ -870,6 +960,8 @@ minutes), and the gauges and times below.
    missing value inside a present row is treated as the contract says (null), never invented.
 3. A `uses` port that is not bound is the same: the outputs that need it are missing with the port's name ("not supplied").
 4. Missing inputs are never an exception.
+5. An answer that holds the table of an output answered without an input that output declares `optional` MUST carry the note
+   `answered without <input>: <output>, <output>` (outputs sorted), one note per input; `Answers.withoutOptional` builds it. [K]
 
 ### 8.3 Explanation and workbook
 
@@ -885,16 +977,19 @@ For every output column with `measure: true`:
 4. An `opaque` step MUST say `why` and name the workbook cell that holds its value. An engine SHOULD have none; the kit
    reports the count and a host MAY refuse an engine above a bound it sets.
 5. `workbook` MUST write a valid `.xlsx` with: a sheet `Data` holding values only; a sheet `Main` whose figures are formulas
-   over `Data`; a defined name `OUT_<OUTPUT>_<COLUMN>` (upper case, `-` as `_`) per measure, for the first row of the answer,
-   and a drop-down cell per `enum` parameter that changes the result. Every formula's cached value MUST be present.
-6. Recalculated by a spreadsheet engine the author did not write, each defined name MUST equal the engine's cell within
+   over `Data`; a defined name `OUT_<OUTPUT>_<COLUMN>` (upper case, `-` as `_`) per measure that is not null in the named row, a
+   defined name `KEY_<OUTPUT>_<KEYCOLUMN>` per key column on a cell holding, as text, the key value of one row of the answer (the
+   named row: the engine's choice, a row that has figures; an output without a key has one row and no `KEY_` name), and a
+   drop-down cell per `enum` parameter that changes the result. Every formula's cached value MUST be present.
+6. Recalculated by a spreadsheet engine the author did not write, each defined name MUST equal the engine's cell of the named row, found by its key (never by position), within
    relative 1e-9, and the cached values MUST equal the recalculated ones. [K] Two calls for the same request MUST write the
    same bytes. [K]
 7. Explanations and workbooks are computed under the request's visibility and MUST NOT show a row outside it. [K]
 
 ### 8.4 Closed
 
-An engine MUST NOT: open a network connection; start a process; load native code other than from its own jar, behind a guard
+An engine MUST NOT: open a network connection; start a process (it asks the host's supervisor through `EngineContext.workers()`, 5.4);
+load native code other than from its own jar, behind a guard
 that falls back to Java; read or write a file outside `workDir()` (reading its own jar's resources is allowed); create a
 thread or an executor; call `System.exit` or `Runtime.halt`; read environment variables or system properties for behaviour;
 hold mutable static state; use reflection to reach a host class; reference a class outside its own JAR, the platform packages
@@ -911,6 +1006,10 @@ carries or is given.
 4. A request MUST stop within the declared `cancel-latency` (default 1 s) of cancellation or deadline. [K]
 5. Files under `workDir()` are the engine's to manage; a host MAY delete the folder when the engine is closed, and an engine
    MUST start correctly from an empty one.
+6. A host MAY give each engine a slice of one engines pool (`limits.memory-share`, 9.1) as a **floor**: the engine's own; beyond it
+   the engine borrows while the pool as a whole has room, up to `limits.memory-mb` when both are named (a ceiling), and gives back
+   what it borrowed first (7.2 rule 7). Shares that sum over the pool are scaled down in proportion and said; only explicit
+   `memory-mb` slices that sum over the pool turn engines off (`ENG-1016`, with the sum). [host]
 
 ### 8.6 Visibility and isolation
 
@@ -975,7 +1074,7 @@ Normative for Drishti; another host MAY use the same schema.
 | `engine.sha384` | | a pin of the JAR; a mismatch refuses the start (`ENG-1011`). Required under trust `pinned` |
 | `engine.run` | | `in-process` (default) or `process` |
 | `engine.allow-uncertified` | | **DELETED** (draft 2): a certificate is required only under trust `pinned` (17.6) |
-| `snapshot` | | `hot` (snapshots kept open: business dates, every viewer's session of each), `viewers` (sessions kept per snapshot, one per visibility signature, least recently used leaving first; default 8), `pinned`, `idle-close` |
+| `snapshot` | | `hot` (snapshots kept open: business dates, every viewer's session of each; an upper limit, the bytes decide below it, 7.2 rule 7), `viewers` (sessions kept per snapshot, one per visibility signature, least recently used leaving first; default 8), `grace-seconds` (a snapshot used within it is not evicted for `hot`, and leaves at the first use after it; the memory budget and `limits.memory-mb` still close it at once; default 120, 0 none), `pinned` (`{ <dimension>: [latest, previous] }`: the shared sessions of those snapshots stay while any warm one exists), `idle-close` |
 | `inputs.<name>` | | binding left open by contracts (10.2): `kinds: [..]` or `table: <lake table>`; `columns: { <contract column>: <table column> }`; `where:` one Rachana-EL expression over a row (`@.`), hermetic; `as-of: date` (the default: the snapshot date's rows) or `on-or-before` (each record's latest version on or before the date: a reference kind loaded once, not every day); `field: <list field>` (the input's rows are the items of each record's list-of-records field, the record's own columns beside them) |
 | `options` | | the engine's options; checked against the descriptor |
 | `triggers` | | list (9.3); default `[ { on: request } ]`; a trigger's `ask` is one named ask or a list of them, run in order |
@@ -983,7 +1082,7 @@ Normative for Drishti; another host MAY use the same schema.
 | `outputs.<name>` | | `enabled`, `serve: [protocol, flight]`, `live: true`, `store: { lake, table, mode }`, `access` |
 | `uses.<port>` | | `{ engine, output }` |
 | `access` | yes | `opens: [..]`, `visibility: <host rule>`, `isolation`: `per-viewer` or `shared` (8.6 rule 7). Default: `shared` when a certificate beside the JAR lists the `filter-equivalence` and `interleaving` laws, else `per-viewer`; `shared` without that certificate refuses the start |
-| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5) |
+| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5), `start-timeout` (seconds or a duration such as `2m`, default 60: the bound of each lifecycle call, 7.1 rule 9), `memory-share` (a fraction of the heap in (0, 1]: the engine's floor in the engines pool, 8.5 rule 6; with it `memory-mb` is a ceiling, alone `memory-mb` is the slice) |
 | `placement` | | `roles`, `nodes`, `shards: { count }` |
 
 ### 9.2 JSON Schema (the value of `drishti.engines.<id>`)
@@ -1003,7 +1102,8 @@ Normative for Drishti; another host MAY use the same schema.
       "sha384": { "type": "string", "pattern": "^[0-9a-f]{96}$" },
       "run": { "enum": ["in-process", "process"] } } },
     "snapshot": { "type": "object", "additionalProperties": false, "properties": {
-      "hot": { "type": "integer", "minimum": 1 }, "viewers": { "type": "integer", "minimum": 1 }, "idle-close": { "type": "string" }, "pinned": { "type": "object" } } },
+      "hot": { "type": "integer", "minimum": 1 }, "viewers": { "type": "integer", "minimum": 1 }, "grace-seconds": { "type": "integer", "minimum": 0 }, "idle-close": { "type": "string" },
+      "pinned": { "type": "object", "additionalProperties": { "type": "array", "items": { "enum": ["latest", "previous"] } } } } },
     "inputs": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": false, "properties": {
       "kinds": { "type": "array", "items": { "type": "string" } }, "table": { "type": "string" },
       "columns": { "type": "object", "additionalProperties": { "type": "string" } },
@@ -1035,6 +1135,8 @@ Normative for Drishti; another host MAY use the same schema.
       "memory-mb": { "type": "integer", "minimum": 0 }, "threads": { "type": "integer", "minimum": 0 },
       "request-seconds": { "type": "integer", "minimum": 1 }, "disk-gb": { "type": "integer", "minimum": 0 },
       "refusal-ttl-seconds": { "type": "integer", "minimum": 0 }, "open-wait-seconds": { "type": "integer", "minimum": 0 },
+      "start-timeout": { "oneOf": [ { "type": "integer", "minimum": 1 }, { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" } ] },
+      "memory-share": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
       "concurrent": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } } } },
     "placement": { "type": "object" }
   }
@@ -1170,7 +1272,7 @@ public final class EngineException extends Exception {
 |---|---|---|
 | `ENG-1001` | REFUSED | the descriptor is not valid (position and key in the words) |
 | `ENG-1002` | REFUSED | the JAR was built for another engine API major, or a newer minor, than this host provides (both versions and what to do in the words) |
-| `ENG-1003` | REFUSED | a registered engine class cannot be loaded, or `Engine.descriptor()` differs from the file |
+| `ENG-1003` | REFUSED | a registered engine class is not in the JAR, cannot be matched to its descriptor without running it, cannot be loaded, or `Engine.descriptor()` differs from the file (the last two found where the engine is first created, 17.4 rule 2) |
 | `ENG-1004` | REFUSED | a capability is listed without its interface, or the reverse |
 | `ENG-1005` | REFUSED | the JAR was built for a tools, Lake or Rachana version this host does not provide (the library and both versions in the words) |
 | `ENG-1006` | REFUSED | two JARs register one engine id (both files in the words) |
@@ -1180,8 +1282,12 @@ public final class EngineException extends Exception {
 | `ENG-1012` | REFUSED | trust is `pinned` and the engine file has no pin, or no certificate beside the JAR matches it |
 | `ENG-1013` | REFUSED | an option is unknown or outside what is allowed |
 | `ENG-1014` | REFUSED | the installation's licence does not grant the engine's `product` (the engine, its version and file, and the product, in the words) |
+| `ENG-1016` | REFUSED | an engine's explicit `limits.memory-mb` does not fit the engines pool (or the explicit slices sum over it): the engine is switched off, with the figures in the words (8.5 rule 6) |
+| `ENG-1017` | UNAVAILABLE | a lifecycle call (creation, `init`, `start`; `suspend`, `resume`, `shutdown`) did not return within `limits.start-timeout` (7.1 rule 9): the step and the bound in the words; the instance is `FAILED` (`SHUTDOWN` for a late shutdown) |
+| `ENG-1018` | REFUSED | a class of the JAR references `System.exit`, `Runtime.exit` or `Runtime.halt`: found at discovery (the JAR is blocked, nothing of it runs); the classes are named |
 | `ENG-2001` | REFUSED | an input name the descriptor does not declare |
 | `ENG-2003` | REFUSED | a column the input does not declare was asked for |
+| `ENG-2010` | UNAVAILABLE | a kept image (18 rule 8) was released while a session leased it, or cannot be read or written (the image and the cause in the words); ask again |
 | `ENG-2011` | REFUSED | a required input has no conforming kind |
 | `ENG-2012` | REFUSED | several kinds conform to an input and the file names none |
 | `ENG-2013` | REFUSED | a bound table does not meet the contract (the first differences in the words) |
@@ -1207,6 +1313,7 @@ public final class EngineException extends Exception {
 | `ENG-5023` | REFUSED | the engine is suspended (the words say "suspended" and why) |
 | `ENG-5024` | REFUSED | a view read after its lease ended: the version was unloaded while the answer was computed; ask again (18.2) |
 | `ENG-5025` | UNAVAILABLE | the snapshot is being prepared: its session is opening (7.2 rule 5); details `snapshot`, `since`, `stage`, `retry-after-seconds` |
+| `ENG-5027` | UNAVAILABLE | the instance is quarantined: an error of the virtual machine (out of memory) in one of its calls (7.3); start it again |
 | `ENG-5030` | UNAVAILABLE | the engine is not installed on this server |
 | `ENG-5031` | UNAVAILABLE | the engine is off (who, when, why) |
 | `ENG-5032` | UNAVAILABLE | the engine is blocked (the start check that failed) |
@@ -1215,6 +1322,8 @@ public final class EngineException extends Exception {
 | `ENG-6001` to `ENG-6099` | | kit findings, one per rule marked [K]; never thrown at run time |
 | `ENG-7001` | UNAVAILABLE | the engine's process is not running or did not answer |
 | `ENG-7002` | FAILED | the process and the host disagree on the wire version |
+| `ENG-7004` | UNAVAILABLE | the sandbox or mode a worker asks for is not offered on this node (the strict sandbox is Linux only; fork is not offered on Windows): that worker is off in words, others run on |
+| `ENG-7005` | UNAVAILABLE | the host has no worker seam (`Workers.NONE`): it starts no worker processes (5.4 rule 5) |
 | `ENG-9000` | FAILED | the engine threw something else |
 
 ### 11.3 An engine's own codes
@@ -1310,7 +1419,7 @@ is exact: all rows, in order, all listed columns; an unlisted column of the outp
 | `incremental` | half of each `changes: rows` input withheld, session opened, the rest applied | yes (capability) |
 | `additivity` | the partition unit's values split 1, 2 and 3 ways, partials assembled | yes (capability) |
 | `binding` | the other binding | yes (capability `process`) |
-| `absence` | each optional input removed in turn | outputs that do not `need` it unchanged (nor, while another of their `needs-any` is given, need it); the others missing, the line naming it or, for `needs-any`, one of its alternatives |
+| `absence` | each optional input removed in turn | outputs that do not name it unchanged (nor, while another of their `needs-any` is given, need it); outputs that `need` it missing, the line naming it or, for `needs-any`, one of its alternatives; outputs that declare it `optional` answered, the answer saying so |
 | `seed` | another seed | unchanged for outputs not `stochastic` |
 | `explain` | every measure cell | 8.3 rules 1, 2, 6, 7 |
 | `overlay` | for each `table` parameter with `overlays`: the input physically changed by the case's rows, asked without the parameter | yes (8.8 rule 1) |
@@ -1323,7 +1432,7 @@ is exact: all rows, in order, all listed columns; an unlisted column of the outp
 
 1. **Coverage.** Every output; every `options` and `enum`/`allowed` value of every parameter and option that an output
    accepts; every column of every input read by at least one case; every own error code; `NOT_FOUND` for every required
-   input.
+   input; every `optional` declaration shown to change its output.
 2. **Additive only.** The cases of the previous release of the same major, unchanged, pass. A changed expected value is a
    new major.
 3. **Oracles.** A case without `source`, a measure without a workbook recalculation, a capability without its law: failures,
@@ -1363,8 +1472,8 @@ engine tck bench --engine <jar> [--id <engine id>] --cases <dir> --out <file> [-
    MAY be added. A host MUST refuse a descriptor key it does not know (`ENG-1001`), so an engine that needs a newer minor
    says so in `api`.
 2. **`engine-api`** follows semantic versioning on its public packages. Within a major: no method is removed from an
-   interface an engine implements; a method added to one has a default. A descriptor's `api` MUST be the version the engine
-   was compiled against, and a host applies the one rule of 17.5 to it. [K]
+   interface an engine implements; a method added to one has a default. A descriptor's `api` MUST name a version whose API
+   holds everything the engine uses (17.5 rule 1), and a host applies the one rule of 17.5 to it. [K]
 3. **An engine** follows semantic versioning. Within a major it MUST NOT: remove or rename an output, column, parameter or
    option; change a type, key, order or default; change any value an existing case expects; make an optional input
    required. It MAY add outputs, nullable columns at the end, parameters and options with defaults that reproduce the old
@@ -1547,7 +1656,7 @@ final class WmeanSession implements Session, Explaining, Incremental, Partitione
     @Override public void workbook(Request request, OutputStream out, Control control) throws IOException {
         // Data: ID, GROUP, VALUE, WEIGHT (values).  Main: B2 = minimum weight; per group
         // =SUMPRODUCT((Data!B:B=A5)*(Data!D:D>=$B$2)*Data!C:C*Data!D:D)/SUMIFS(Data!D:D,Data!B:B,A5,Data!D:D,">="&$B$2)
-        // defined name OUT_MEAN_BY_GROUP_MEAN = Main!$D$5.  Generated from the steps by `engine gen` (section 15).
+        // defined names KEY_MEAN_BY_GROUP_GROUP = Main!$A$5 and OUT_MEAN_BY_GROUP_MEAN = Main!$D$5.  Generated from the steps by `engine gen` (section 15).
     }
 
     @Override public boolean apply(List<Changes> changes, Control control) {
@@ -1784,9 +1893,12 @@ security boundary: an engine loaded in process runs with the host's rights (17.6
 1. Engine JARs are the `.jar` files directly in the engine lib folder: `drishti.engine-lib.path`, default
    `<home>/lib/engines`, absolute or anchored to a named root. An engine JAR in another folder (the site's `lib/ext`) MUST NOT
    be loaded, and Health MUST say where it belongs.
-2. At start, for each JAR in name order, the host opens its loader, reads the providers of
-   `ServiceLoader.load(Engine.class, loader)` and the descriptors, applies 17.2 and 17.5, and registers each engine by id. It
-   then reads `config/engines/<id>.yaml` (section 9).
+2. At start, for each JAR in name order, the host reads `META-INF/services/com.ash.engine.Engine` and the descriptors **as
+   files**, applies 17.2 and 17.5, and registers each engine by id; it then reads `config/engines/<id>.yaml` (section 9).
+   Discovery loads no class of the JAR and so runs none of its code: a registered class is matched to the descriptor whose id its
+   class file names as a string constant (an engine names it for `Descriptors.of`), or, when one class and one descriptor are left,
+   to that one. The checks that need the class (`descriptor()` equals the file, `ENG-1003`; a capability and its interface,
+   `ENG-1004`) are made where the engine is first created, and a refused engine is `blocked` from then on with the words.
 3. An engine is in exactly one state, shown with its words:
 
    | State | When |
@@ -1804,8 +1916,11 @@ security boundary: an engine loaded in process runs with the host's rights (17.6
 
 ### 17.5 Compatibility
 
-1. A descriptor's `api` MUST be the `major.minor` of the `engine-api` its JAR was compiled against, and `platform` MUST state
-   the same for each of `tools`, `lake` and `rachana` whose classes the JAR references. [K]
+1. A descriptor's `api` MUST name the `engine-api` whose API its JAR uses: `major.minor`, or below 1.0 `major.minor.patch` when
+   the patch added what it uses (`"0.1.1"`: `EngineBase`, `Health`'s roll-up, `Columns`, `length` and the views of
+   `VectorViews`). An engine that uses nothing added after `"0.1"` may keep `"0.1"` and runs on a 0.1 and a 0.1.1 host; one that
+   says `"0.1.1"` is blocked by a 0.1 host (rule 3) instead of failing on a missing class. `platform` MUST state `major.minor`
+   for each of `tools`, `lake` and `rachana` whose classes the JAR references. [K]
 2. A host provides one version of each. For each, the JAR is compatible exactly when the majors are equal and the host's minor
    is not less than the JAR's; for a version below 1.0 the minor is compared as the major and the patch as the minor.
 3. An incompatible JAR's engines are `blocked` (`ENG-1002` for the API, `ENG-1005` for a platform library) with one sentence
@@ -1859,9 +1974,23 @@ Normative. Where this section and an earlier one differ, this one wins and the e
    after its lease ends MUST refuse ("unloaded, ask again"), never crash; a host releases only what is unleased.
 3. **View types** (`com.ash.engine`, JDK only, Java 21, read-only `java.nio` buffers, little-endian): `Lease`, `RowSet` (row ordinals as
    runs or a bitmap), `Columns` (a piece of a table's scalar columns: `DoubleBuffer`, `LongBuffer`, dictionary-coded text, bitmaps),
-   `FloatVectors` and `DoubleVectors` (fixed-width rows, `row(i)`, `value(i, j)`, `addInto(acc, rows)`), `TableWriter` (a host buffer for
-   one large output). They replace the array `Batch` and the `VectorSink` (one handover, one way). Nothing is widened on the way: a sum
-   reads float32 rows into a float64 accumulator in the store's row order.
+   `FloatVectors` and `DoubleVectors` (fixed-width rows, `row(i)`, `value(i, j)`, `length(i)`, `addInto(acc, rows)`), `TableWriter` (a
+   host buffer for one large output). They replace the array `Batch` and the `VectorSink` (one handover, one way). Nothing is widened
+   on the way: a sum reads float32 rows into a float64 accumulator in the store's row order.
+   - **API 0.1.1** adds the views beside the handovers; **0.2** removes `Batch`, `BatchSink`, `VectorSink`, `InputTable.scan` and
+     `.vectors` once every engine has left them (until then a ratchet test holds the uses of `Batch` in engine sources to falling).
+   - `InputTable.columns(List<ColumnSchema>)`: the asked columns, each in the carrier its type names (`NUMBER` a `DoubleBuffer`, a
+     null reads NaN; `INTEGER` a `LongBuffer`, a null reads 0; `TEXT` by `text(column, row)`, with `codes` and `dictionary` when held
+     so; `FLAG` by `flag(column, row)`), `isNull` for every column, `validity` when held as an Arrow bitmap. Row `i` is the input's
+     row `i` in scan order, the rows the session may see; a column absent or masked is not in `names()`; a list column is read with
+     `vectorView`. A host answers from its own memory, shared by every session of the same data version; the API's default (for a
+     host without views) scans once into the heap.
+   - `InputTable.vectorView(column)`: a `FloatVectors` or `DoubleVectors` as the store holds the rows. `length(i)` is the row's own
+     length (the width for a full row; -1: the row has no vector). A host's view may be pieces behind one view
+     (`VectorViews.doubles(pieces, width, lengths, lease)`: whole rows a piece, a row never across two, so no part is bound to one
+     2 GB mapping) and a viewer's rows an index over it (`VectorViews.indexed(base, rows)`: no copy per visibility, rule 6).
+   - `VectorViews.columns(rows, arrays, nulls, lease)` wraps arrays a host hands over (no copy); `VectorViews.heap`, `.floats` and
+     `.doubles` wrap rows the same way.
 4. **Framing.** View buffers are laid out as Arrow lays them out; files gain an Arrow IPC header and footer written by the host with the
    official Arrow library. `engine-api` names no Arrow type.
 5. **Results.** Small answers are values (`Tables`); a large one is written once into a `TableWriter` the host provides and seals.
@@ -1871,14 +2000,17 @@ Normative. Where this section and an earlier one differ, this one wins and the e
 8. **Kept images** (`EngineContext.kept()`, 5.1). What an engine builds from its inputs and reads many times (a book's rows and
    aggregates) is neither an input nor an answer: the engine writes it once through an `ImageWriter` and reads it back as views of an
    `Image`. The host owns it: a file under its data folder (`<data>/engines/<id>/kept/<snapshot>/<name>-<digest>.kept`), written by
-   plain I/O to a part file and moved into place whole, mapped read-only part by part, laid out as Arrow lays out buffers
+   plain I/O to a part file and moved into place whole, mapped read-only part by part (a vector part in pieces of at most 1 GB of
+   whole rows; one format, `ImageFile`, shared with the host's own input vectors), laid out as Arrow lays out buffers
    (little-endian, every part 64-byte aligned; a float32 or float64 part is one row-major buffer), its parts named in a header after
    them. The host keys it: engine, version, descriptor hash, options hash, the session's snapshot, the stamps of the session's inputs,
    the visibility signature (or `all` for a shared session's image of every row) and the name the engine gives. An engine names an
    image, never a path, and cannot reach another key. One builder per key on a server (others wait); a file found after a restart, an
    eviction or on another node with the same storage is mapped, never built again. The host leases an image to each session that found
    or built it and ends the lease when the session closes; an image no session leases is released and deleted once a newer image of
-   the same snapshot and name exists, or while the folder is over its byte limit (`limits.disk-gb`). A view read after its lease ended
+   the same snapshot and name exists, or while the folder is over its byte limit (`limits.disk-gb`). An image a session leases is
+   never unmapped: when the host closes its images while a call of an abandoned session still reads one (7.1 rule 5), that image is
+   pinned (mapped, its file kept) until the session's leases end or the node exits. A view read after its lease ended
    refuses with `ENG-5024`, never crashes. An engine keeps nothing of an image beyond its session; a session's heap holds the skeleton
    it decodes from the image's byte parts only. [K: `image`, an answer equal whether its image was found or built]
 

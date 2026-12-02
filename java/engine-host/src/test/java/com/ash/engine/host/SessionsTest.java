@@ -67,6 +67,7 @@ class SessionsTest {
         EngineInstance inst = new EngineInstance("count", c, getClass().getClassLoader());
         inst.boot(null);
         try (Sessions s = new Sessions(inst, 2, k -> null)) {
+            s.grace(java.time.Duration.ZERO);
             Sessions.Lease a = s.lease(key("2026-01-13"), HostControl.open());
             s.lease(key("2026-01-13"), HostControl.open()).close();
             assertThat(c.opened.get()).isEqualTo(1);
@@ -88,6 +89,60 @@ class SessionsTest {
         assertThat(c.closed.get()).isEqualTo(c.opened.get());
     }
 
+    /** The grace (i9b P1): two dates asked in turn with {@code hot: 1} open two sessions, not one per ask; the grace ends at the first use after. */
+    @Test
+    void aSnapshotUsedWithinTheGraceIsNotEvictedForCountAndLeavesAtTheFirstUseAfter() throws Exception {
+        Counting c = new Counting();
+        EngineInstance inst = new EngineInstance("count", c, getClass().getClassLoader());
+        inst.boot(null);
+        java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(1_000_000_000_000L);
+        try (Sessions s = new Sessions(inst, 1, k -> null)) {
+            s.clock = now::get;
+            for (int i = 0; i < 100; i++) {
+                s.lease(key("2026-01-13"), HostControl.open()).close();
+                s.lease(key("2026-01-14"), HostControl.open()).close();
+                now.addAndGet(1_000_000L);
+            }
+            assertThat(c.opened.get()).as("two sessions, not 200").isEqualTo(2);
+            assertThat(c.closed.get()).isZero();
+            now.addAndGet(Sessions.DEFAULT_GRACE.toNanos() + 1);          // both idle past the grace: the next use closes the one beyond hot
+            s.lease(key("2026-01-14"), HostControl.open()).close();
+            assertThat(s.keys()).containsExactly(key("2026-01-14"));
+            assertThat(c.closed.get()).isEqualTo(1);
+        }
+    }
+
+    /** Memory wins: the budget's request closes a snapshot inside its grace at once. */
+    @Test
+    void aBudgetRequestEvictsInsideTheGrace() throws Exception {
+        Counting c = new Counting();
+        EngineInstance inst = new EngineInstance("count", c, getClass().getClassLoader());
+        inst.boot(null);
+        try (Sessions s = new Sessions(inst, 1, k -> null)) {
+            s.lease(key("2026-01-13"), HostControl.open()).close();
+            s.lease(key("2026-01-14"), HostControl.open()).close();
+            assertThat(s.keys()).hasSize(2);
+            s.yieldWarm(1);
+            assertThat(s.keys()).as("the least recent left at once").containsExactly(key("2026-01-14"));
+            s.target(1);                                                  // a byte target below the weight of the open session
+            s.lease(key("2026-01-15"), HostControl.open()).close();
+            assertThat(s.keys()).as("the target ignores the grace").containsExactly(key("2026-01-15"));
+        }
+    }
+
+    @Test
+    void aZeroGraceEvictsAtOnce() throws Exception {
+        Counting c = new Counting();
+        EngineInstance inst = new EngineInstance("count", c, getClass().getClassLoader());
+        inst.boot(null);
+        try (Sessions s = new Sessions(inst, 1, k -> null)) {
+            s.grace(java.time.Duration.ZERO);
+            s.lease(key("2026-01-13"), HostControl.open()).close();
+            s.lease(key("2026-01-14"), HostControl.open()).close();
+            assertThat(s.keys()).containsExactly(key("2026-01-14"));
+        }
+    }
+
     /** {@code hot} counts snapshots: two viewers of one date stay open together; another date closes the first whole; viewers bounded. */
     @Test
     void hotCountsSnapshotsSoTwoViewersOfOneDateNeverEvictEachOther() throws Exception {
@@ -97,6 +152,7 @@ class SessionsTest {
         Snapshot d13 = Snapshot.of(Map.of("date", "2026-01-13"));
         Snapshot d14 = Snapshot.of(Map.of("date", "2026-01-14"));
         try (Sessions s = new Sessions(inst, 1, 2, k -> null, k -> { })) {
+            s.grace(java.time.Duration.ZERO);
             for (int i = 0; i < 3; i++) {                                  // two viewers alternating on one date: opened once each
                 s.lease(new Sessions.Key(d13, "admin"), HostControl.open()).close();
                 s.lease(new Sessions.Key(d13, "desk"), HostControl.open()).close();
@@ -139,6 +195,7 @@ class SessionsTest {
         inst.boot(null);
         java.util.List<Sessions.Key> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         try (Sessions s = new Sessions(inst, 1, k -> null, told::add)) {
+            s.grace(java.time.Duration.ZERO);
             s.lease(key("2026-01-13"), HostControl.open()).close();
             s.lease(key("2026-01-14"), HostControl.open()).close();        // the 13th evicted
             assertThat(told).containsExactly(key("2026-01-13"));

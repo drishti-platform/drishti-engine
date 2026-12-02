@@ -5,11 +5,11 @@ summary: >-
   The engine contract of the Drishti family: a small JDK-only API an engine implements, a kit (TCK) that proves an engine keeps it with
   a JDK and nothing else, and the delivery a host shares (one loader per engine JAR, discovery, the compatibility rule in words).
   An engine is a pure, deterministic, explained function from contract tables to tables, built and certified without any host.
-status: 0.1.0 (released 2026-11-30); engine-api 0.x until three engines pass (EN-27)
+status: 0.1.1, milestone E0/E1 of combined i8; engine-api 0.x until three engines pass (EN-27)
 coordinates: {groupId: com.ash.engine, package: com.ash.engine (API), com.ash.engine.host, com.ash.engine.tck, bom: com.ash.engine:engine-bom}
 java: 21
 modules: [engine-api, engine-host, engine-inputs-files, engine-tck, engine-cli, engine-sample, engine-guards, engine-bom]
-depends-on: [engine-api the JDK only; engine-host engine-api; engine-tck drishti-tools 1.1.0 (tools-xlsx), Rachana 1.0.0 (rachana-core at level 1.2, the EL oracle), Apache POI (the spreadsheet oracle)]
+depends-on: [engine-api the JDK only; engine-host engine-api; engine-tck drishti-tools 1.1.0 (tools-xlsx), Rachana 1.3.0 (rachana-core at level 1.2, the EL oracle), Apache POI (the spreadsheet oracle)]
 commands: {build: "cd java && ./mvnw clean verify", kit: "java -jar engine-tck-<v>-cli.jar tck run --engine <jar> --cases <dir> --out <dir>"}
 consumers: [Drishti (the host, from H2), Drishti Risk (engine #1), drishti-engines (first-party engines, from M2)]
 specification: spec/1/SPEC.md
@@ -45,8 +45,8 @@ Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)
 ## The kit
 
 ```text
-java -jar engine-tck-0.1.0-cli.jar tck run   --engine engine-sample-0.1.0.jar --cases engine-sample/tck/cases --out target/kit
-java -jar engine-tck-0.1.0-cli.jar tck bench --engine engine-sample-0.1.0.jar --cases engine-sample/tck/cases --out target/bench.jsonl
+java -jar engine-tck-0.1.1-cli.jar tck run   --engine engine-sample-0.1.1.jar --cases engine-sample/tck/cases --out target/kit
+java -jar engine-tck-0.1.1-cli.jar tck bench --engine engine-sample-0.1.1.jar --cases engine-sample/tck/cases --out target/bench.jsonl
 ```
 
 It needs a JDK 21 and nothing else: no host, no network, no Drishti artifact. It opens the JAR through the same `EngineJarLoader` a host
@@ -71,12 +71,12 @@ group but delivery on the class path.
 
 ## Writing an engine
 
-1. Write the descriptor at `src/main/resources/META-INF/drishti-engine/<id>.engine.yaml` (`product:` the product id a licence grants; `api: "0.1"`; `platform:` for each family
+1. Write the descriptor at `src/main/resources/META-INF/drishti-engine/<id>.engine.yaml` (`product:` the product id a licence grants; `api: "0.1.1"`; `platform:` for each family
    library the JAR references).
 2. Implement `Engine` and `Session` (and a capability per need); register the class in
    `META-INF/services/com.ash.engine.Engine`. The constructor does no work; `descriptor()` is `Descriptors.of(MyEngine.class, "<id>")`.
 3. Build with `engine-api` (and any family library) in scope `provided`, private libraries merged into the JAR, and the manifest entry
-   `Engine-Api: 0.1`. `engine-sample/pom.xml` is the template.
+   `Engine-Api: 0.1.1`. `engine-sample/pom.xml` is the template.
 4. Unit-test on the harness; write cases under `tck/cases/<id>/`; run the kit on the packaged JAR (`engine-sample` does it with
    failsafe: `SampleKitIT`).
 

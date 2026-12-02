@@ -81,11 +81,18 @@ public record Descriptor(int format, String id, String version, String title, St
     }
 
     /**
-     * One output (section 6.2.2). {@code shape}: {@code table}, {@code row} or {@code series}. {@code needsAny}: optional inputs of which
+     * One output (section 6.2.2). {@code shape}: {@code table}, {@code row} or {@code series}. {@code optional}: inputs it reads when given and is answered without (8.2 rule 5). {@code needsAny}: optional inputs of which
      * it cannot be answered without at least one (inputs that supply the same thing two ways); empty when none.
      */
     public record Output(String title, String about, String shape, List<String> params, List<String> needs, List<String> key,
-            List<String> order, String axis, List<Column> columns, boolean paged, boolean stochastic, String contract, List<String> needsAny) {
+            List<String> order, String axis, List<Column> columns, boolean paged, boolean stochastic, String contract, List<String> needsAny,
+            List<String> optional) {
+
+        /** An output without alternative or optional inputs (the 13-argument form). */
+        public Output(String title, String about, String shape, List<String> params, List<String> needs, List<String> key,
+                List<String> order, String axis, List<Column> columns, boolean paged, boolean stochastic, String contract, List<String> needsAny) {
+            this(title, about, shape, params, needs, key, order, axis, columns, paged, stochastic, contract, needsAny, List.of());
+        }
 
         /** An output without alternative inputs. */
         public Output(String title, String about, String shape, List<String> params, List<String> needs, List<String> key,
@@ -95,6 +102,7 @@ public record Descriptor(int format, String id, String version, String title, St
 
         public Output {
             needsAny = needsAny == null ? List.of() : List.copyOf(needsAny);
+            optional = optional == null ? List.of() : List.copyOf(optional);
         }
 
         /** The table schema an answer of this output, named {@code name}, has. */

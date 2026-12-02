@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Engine. Proprietary: see LICENSE.
+# Fixture cases of the kit's own tests.
+suite: keyed/lines
+engine: keyed
+since: "1.0"
+description: Lines by component; extras added to TOTAL.
+given:
+  inputs:
+    lines:
+      rows:
+        - { ID: l1, COMPONENT: A, V: 10 }
+        - { ID: l2, COMPONENT: A, V: 5 }
+        - { ID: l3, COMPONENT: B, V: 20 }
+    extras:
+      rows:
+        - { ID: e1, V: 100 }
+cases:
+  - id: lines
+    source: "by hand: A = 15, B = 20, TOTAL = 35 + extras 100"
+    reference: true
+    request: { outputs: [ lines ], params: {}, visibility: all, seed: 0 }
+    expect:
+      status: complete
+      tables:
+        lines:
+          columns: [ COMPONENT, AMOUNT ]
+          rows: [ [ A, 15 ], [ B, 20 ], [ NONE, null ], [ TOTAL, 135.0 ] ]
+
+  - id: no-lines
+    source: "section 8.2"
+    given: { inputs: { lines: absent } }
+    request: { outputs: [ lines ], params: {}, visibility: all, seed: 0 }
+    expect: { status: not-found, missing: [ { input: lines, outputs: [ lines ] } ] }

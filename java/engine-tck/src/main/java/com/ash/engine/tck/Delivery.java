@@ -15,6 +15,7 @@
  */
 package com.ash.engine.tck;
 
+import com.ash.engine.host.ClassFiles;
 import com.ash.engine.Descriptor;
 import com.ash.engine.EngineApi;
 import com.ash.engine.host.EngineJar;
@@ -68,6 +69,12 @@ public final class Delivery {
             Map.entry("java/lang/System getenv", "reads the environment for behaviour"), Map.entry("java/lang/System getProperty", "reads a system property for behaviour"),
             Map.entry("java/lang/Boolean getBoolean", "reads a system property for behaviour"), Map.entry("java/lang/Integer getInteger", "reads a system property for behaviour"),
             Map.entry("java/lang/Long getLong", "reads a system property for behaviour"),
+            Map.entry("java/lang/Runtime maxMemory", "sizes itself from the host's heap; use the context's memory budget"),
+            Map.entry("java/lang/Runtime totalMemory", "sizes itself from the host's heap; use the context's memory budget"),
+            Map.entry("java/lang/Runtime freeMemory", "sizes itself from the host's heap; use the context's memory budget"),
+            Map.entry("java/io/File createTempFile", "makes a temporary file outside the host's work folder; use the context's work folder"),
+            Map.entry("java/nio/file/Files createTempFile", "makes a temporary file outside the host's work folder; use the context's work folder"),
+            Map.entry("java/nio/file/Files createTempDirectory", "makes a temporary folder outside the host's work folder; use the context's work folder"),
             Map.entry("java/lang/Math random", "draws random numbers not seeded by the request"),
             Map.entry("java/util/concurrent/ThreadLocalRandom current", "draws random numbers not seeded by the request"),
             Map.entry("java/lang/Class forName", "reaches classes by name (reflection)"),
@@ -107,7 +114,7 @@ public final class Delivery {
         }
         out.add(Result.of("delivery", file, "links closed", links(infos, host), null));
         out.add(Result.of("delivery", file, "names no host", hosts(infos), null));
-        out.addAll(scan(file, infos));
+        out.addAll(scan(file, infos, exemptionsOf(jar.path())));
         return out;
     }
 
@@ -118,6 +125,10 @@ public final class Delivery {
         }
         if (!com.ash.engine.host.Versions.compatible(EngineApi.VERSION, d.api())) {
             p.add("built for engine API " + d.api() + "; this kit is for " + EngineApi.VERSION);
+        }
+        String[] floor = apiFloor(infos);
+        if (floor != null && !com.ash.engine.host.Versions.compatible(d.api(), floor[0])) {
+            p.add("the classes " + floor[1] + " (engine API " + floor[0] + ") but the descriptor says api " + d.api() + ": say api \"" + floor[0] + "\"");
         }
         Set<String> used = new TreeSet<>();
         infos.values().forEach(i -> i.classes().forEach(c -> {
@@ -137,6 +148,45 @@ public final class Delivery {
             }
         }
         return p.isEmpty() ? null : String.join("; ", p);
+    }
+
+    /** The table {@code api-since.txt}: {@code type version} or {@code type member version}. */
+    private static List<String[]> since() {
+        List<String[]> out = new ArrayList<>();
+        try (InputStream in = EngineApi.class.getResourceAsStream("/META-INF/drishti-engine/api-since.txt")) {
+            if (in != null) {
+                for (String l : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+                    String t = l.strip();
+                    if (!t.isEmpty() && !t.startsWith("#")) {
+                        out.add(t.split("\\s+"));
+                    }
+                }
+            }
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return out;
+    }
+
+    /** The highest engine API version any type or member the JAR's classes reference was added in, with the words; null when none. */
+    static String[] apiFloor(Map<String, ClassFiles.Info> infos) {
+        String[] floor = null;
+        for (String[] e : since()) {
+            String v = e[e.length - 1];
+            String type = e[0].replace('.', '/');
+            boolean used = false;
+            for (ClassFiles.Info i : infos.values()) {
+                if (e.length == 2 ? i.classes().contains(type) && !i.name().equals(type)
+                        : i.refs().stream().anyMatch(r -> r.owner().equals(type) && r.name().equals(e[1]))) {
+                    used = true;
+                    break;
+                }
+            }
+            if (used && (floor == null || com.ash.engine.host.Versions.compatible(v, floor[0]) && !v.equals(floor[0]))) {
+                floor = new String[] {v, e.length == 2 ? "use " + e[0] : "use " + e[0] + "." + e[1]};
+            }
+        }
+        return floor;
     }
 
     private static String links(Map<String, ClassFiles.Info> infos, ClassLoader host) {
@@ -190,18 +240,38 @@ public final class Delivery {
         return null;
     }
 
-    /** The static scan of every class in the JAR: forbidden calls and mutable static state. */
-    static List<Result> scan(String file, Map<String, ClassFiles.Info> infos) {
-        List<String> findings = new ArrayList<>();
+    /** The reasons that make a finding a containment finding: the engine reaches outside its call. Never exempted. */
+    private static final Set<String> CONTAINED = Set.of("opens a network connection", "starts a process", "exits the JVM", "creates a thread",
+            "creates an executor", "uses threads that are not the host's");
+
+    /** The name of the exemption file inside a JAR (or a classes folder): {@code class member : reason}, one per line; the list may only shrink. */
+    private static final String EXEMPTIONS = "META-INF/drishti-engine/scan-exemptions.txt";
+
+    /**
+     * The static scan of every class in the JAR, in three results: {@code contained} (process, thread, executor, exit, socket: gates, no
+     * exemption), {@code deterministic} (clock, property, environment, random, reflection: gates unless exempted) and {@code static state}
+     * (non-final statics, mutable static finals and arrays: gates unless exempted). {@code exemptions} are the lines of the JAR's exemption
+     * file: an exemption names {@code class member} (the member a call reaches, or the field) and says why; one that matches no finding is
+     * itself a failure, so the list only shrinks.
+     */
+    static List<Result> scan(String file, Map<String, ClassFiles.Info> infos, List<String> exemptions) {
+        List<String> contained = new ArrayList<>();
+        Map<String, String> deterministic = new TreeMap<>();
+        Map<String, String> state = new TreeMap<>();
         for (ClassFiles.Info i : infos.values()) {
             String cls = i.name().replace('/', '.');
             for (ClassFiles.Ref r : i.refs()) {
                 String why = FORBIDDEN.getOrDefault(r.owner() + " " + r.name(), FORBIDDEN.get(r.owner() + " *"));
+                String member = r.owner().replace('/', '.') + "." + r.name();
                 if (why != null && !(r.name().equals("<init>") && "java/util/Random".equals(r.owner()))) {
-                    findings.add(cls + " " + why + " (" + r.owner().replace('/', '.') + "." + r.name() + ")");
+                    if (CONTAINED.contains(why)) {
+                        contained.add(cls + " " + why + " (" + member + ")");
+                    } else {
+                        deterministic.put(cls + " " + member, why);
+                    }
                 }
                 if ("java/util/Random".equals(r.owner()) && "<init>".equals(r.name()) && "()V".equals(r.descriptor())) {
-                    findings.add(cls + " draws random numbers not seeded by the request (new Random())");
+                    deterministic.put(cls + " java.util.Random.<init>", "draws random numbers not seeded by the request (new Random())");
                 }
             }
             for (ClassFiles.Field f : i.fields()) {
@@ -209,15 +279,76 @@ public final class Delivery {
                     continue;
                 }
                 if (!f.isFinal()) {
-                    findings.add(cls + "." + f.name() + " is mutable static state (static, not final)");
+                    state.put(cls + " " + f.name(), "is mutable static state (static, not final)");
                 } else if (f.descriptor().startsWith("[") || MUTABLE.contains(f.descriptor())) {
-                    findings.add(cls + "." + f.name() + " is mutable static state (a static final " + f.descriptor() + ")");
+                    state.put(cls + " " + f.name(), "is mutable static state (a static final " + f.descriptor() + ")");
                 }
             }
         }
+        Map<String, String> allowed = new TreeMap<>();
+        List<String> bad = new ArrayList<>();
+        for (String line : exemptions) {
+            String t = line.strip();
+            if (t.isEmpty() || t.startsWith("#")) {
+                continue;
+            }
+            int colon = t.indexOf(" : ");
+            String key = colon < 0 ? t : t.substring(0, colon).strip().replaceAll("\\s+", " ");
+            String reason = colon < 0 ? "" : t.substring(colon + 3).strip();
+            if (reason.isEmpty()) {
+                bad.add("exemption '" + key + "' has no reason");
+            } else {
+                allowed.put(key, reason);
+            }
+        }
+        Set<String> used = new TreeSet<>();
+        List<String> det = new ArrayList<>();
+        deterministic.forEach((k, why) -> {
+            if (allowed.containsKey(k)) {
+                used.add(k);
+            } else {
+                det.add(k.replace(" ", " " + why + " (") + ")");
+            }
+        });
+        List<String> st = new ArrayList<>();
+        state.forEach((k, why) -> {
+            if (allowed.containsKey(k)) {
+                used.add(k);
+            } else {
+                int sp = k.indexOf(' ');
+                st.add(k.substring(0, sp) + "." + k.substring(sp + 1) + " " + why);
+            }
+        });
+        for (String k : allowed.keySet()) {
+            if (!used.contains(k)) {
+                bad.add("exemption '" + k + "' matches no finding (a contained finding takes none): remove it");
+            }
+        }
         List<Result> out = new ArrayList<>();
-        out.add(Result.of("scan", file, "closed", findings.isEmpty() ? null : findings.size() + " finding(s): " + String.join("; ", findings), null));
+        out.add(Result.of("scan", file, "contained", report(contained), null));
+        out.add(Result.of("scan", file, "deterministic", report(det), null));
+        out.add(Result.of("scan", file, "static state", report(st), null));
+        List<String> shown = new ArrayList<>();
+        used.forEach(k -> shown.add(k + " : " + allowed.get(k)));
+        out.add(bad.isEmpty() ? Result.ok("scan", file, "exemptions", used.size() + " exempted" + (shown.isEmpty() ? "" : ": " + String.join("; ", shown)))
+                : Result.fail("scan", file, "exemptions", String.join("; ", bad)));
         return out;
+    }
+
+    private static String report(List<String> findings) {
+        return findings.isEmpty() ? null : findings.size() + " finding(s): " + String.join("; ", findings);
+    }
+
+    private static List<String> exemptionsOf(Path jar) throws IOException {
+        try (JarFile jf = new JarFile(jar.toFile())) {
+            JarEntry e = jf.getJarEntry(EXEMPTIONS);
+            if (e == null) {
+                return List.of();
+            }
+            try (InputStream in = jf.getInputStream(e)) {
+                return List.of(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\\R"));
+            }
+        }
     }
 
     /** The scan of classes found on a class path (the harness, before a JAR exists): {@code path} is a classes folder. */
@@ -229,6 +360,11 @@ public final class Delivery {
                 infos.put(info.name(), info);
             }
         }
-        return scan(classes.getFileName().toString(), infos);
+        List<String> ex = new ArrayList<>();
+        Path f = classes.resolve(EXEMPTIONS);
+        if (java.nio.file.Files.isRegularFile(f)) {
+            ex.addAll(java.nio.file.Files.readAllLines(f));
+        }
+        return scan(classes.getFileName().toString(), infos, ex);
     }
 }

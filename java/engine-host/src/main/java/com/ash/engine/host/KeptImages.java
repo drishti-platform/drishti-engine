@@ -24,19 +24,13 @@ import com.ash.engine.ImageWriter;
 import com.ash.engine.Kept;
 import com.ash.engine.Lease;
 import com.ash.engine.Session;
-import com.ash.engine.VectorViews;
 import com.ash.engine.text.Canonical;
-import com.ash.engine.text.StrictYaml;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -62,9 +56,12 @@ import java.util.function.Function;
  *   <li><b>Leased.</b> Each session that found or built an image leases it; {@link #release} ends a closed session's leases. An image no
  *       session leases is unmapped and its file deleted once a newer image of the same snapshot and name exists (its key is no longer
  *       current) or the folder is over its byte limit. A view read after its lease ended refuses ({@code ENG-5024}).</li>
- *   <li><b>Framed as Arrow lays buffers out.</b> Little-endian, each part 64-byte aligned: a part of float32 or float64 rows is one
- *       contiguous row-major buffer (a fixed-size list's child buffer); a header after the parts names each part's kind, rows, width,
- *       offset and length.</li>
+ *   <li><b>Never unmapped under a reader.</b> Every unmap (a sweep, a purge, {@link #close}) takes only an image no session leases,
+ *       checked under the image's own lock against a new lease. At {@link #close} an image a session still leases (a call of an abandoned
+ *       session reads it) is <b>pinned</b>: it stays mapped, and its file stays, until that session's leases end ({@link #release}), or
+ *       the node exits (review D1, owner Q1); {@link #pinnedBytes} says how much.</li>
+ *   <li><b>One format.</b> {@link ImageFile}: little-endian, each part 64-byte aligned, a part of float32 or float64 rows one contiguous
+ *       row-major buffer (a fixed-size list's child buffer), a header after the parts; a vector part mapped in pieces of whole rows.</li>
  * </ul>
  */
 public final class KeptImages implements Kept, AutoCloseable {
@@ -86,9 +83,6 @@ public final class KeptImages implements Kept, AutoCloseable {
 
     /** One kept image as Admin lists it. */
     public record Listed(String snapshot, String name, String digest, long bytes, int leases, boolean current) {}
-
-    private static final String MAGIC = "DRKEPT01";
-    private static final int ALIGN = 64;
 
     private final Path root;
     private final Map<String, Object> engine;
@@ -125,19 +119,19 @@ public final class KeptImages implements Kept, AutoCloseable {
         final String group;
         final Path file;
         final long size;
-        final Map<String, Part> parts;
-        final List<Region> regions;
+        final ImageFile.Mapped mapped;
         final Set<Session> readers = ConcurrentHashMap.newKeySet();
         volatile boolean released;
         volatile boolean superseded;
+        /** Closed while a session leased it: unmapped when the last lease ends. */
+        volatile boolean pinned;
 
-        Entry(String digest, String group, Path file, long size, Map<String, Part> parts, List<Region> regions) {
+        Entry(String digest, String group, Path file, ImageFile.Mapped mapped) {
             this.digest = digest;
             this.group = group;
             this.file = file;
-            this.size = size;
-            this.parts = parts;
-            this.regions = regions;
+            this.size = mapped.size();
+            this.mapped = mapped;
         }
 
         @Override
@@ -151,18 +145,24 @@ public final class KeptImages implements Kept, AutoCloseable {
         }
     }
 
-    /** A part as the header names it, and its mapped buffer. */
-    private record Part(String kind, int rows, int width, long offset, long length, ByteBuffer buffer) {}
-
     @Override
     public Optional<Image> find(Session session, String name) throws EngineException {
         Keyed k = keyed(session);
         String digest = digest(k, name);
-        Entry e = entries.get(digest);
-        if (e == null) {
-            e = openFile(k, name, digest);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            Entry e = entries.get(digest);
+            if (e == null) {
+                e = openFile(k, name, digest);
+            }
+            if (e == null) {
+                return Optional.empty();
+            }
+            Image img = lease(e, session, name);
+            if (img != null) {
+                return Optional.of(img);
+            }                                                           // dropped between the look-up and the lease: mapped again
         }
-        return e == null ? Optional.empty() : Optional.of(lease(e, session, name));
+        throw new EngineException("ENG-2010", Kind.UNAVAILABLE, "the kept image " + name + " was released while it was leased; ask again");
     }
 
     @Override
@@ -183,7 +183,15 @@ public final class KeptImages implements Kept, AutoCloseable {
                         throw new EngineException("ENG-9000", Kind.FAILED, "the kept image " + name + " was written but cannot be read back");
                     }
                 }
-                return lease(e, session, name);
+                Image img = lease(e, session, name);
+                if (img == null) {                                      // dropped between the look-up and the lease: mapped again
+                    e = openFile(k, name, digest);
+                    img = e == null ? null : lease(e, session, name);
+                }
+                if (img == null) {
+                    throw new EngineException("ENG-2010", Kind.UNAVAILABLE, "the kept image " + name + " was released while it was leased; ask again");
+                }
+                return img;
             } finally {
                 building.remove(digest, lock);
             }
@@ -213,11 +221,19 @@ public final class KeptImages implements Kept, AutoCloseable {
         return entries.values().stream().mapToLong(e -> e.size).sum();
     }
 
+    /**
+     * Bytes of the images pinned: closed ({@link #close}) while a session leased them, so mapped until that session's leases end or the
+     * node exits (Admin's engine card shows them).
+     */
+    public long pinnedBytes() {
+        return entries.values().stream().filter(e -> e.pinned).mapToLong(e -> e.size).sum();
+    }
+
     /** Releases and deletes every image no session leases (Admin's purge); returns how many. */
     public int purge() {
         int n = 0;
         for (Entry e : List.copyOf(entries.values())) {
-            if (e.readers.isEmpty() && drop(e, true)) {
+            if (drop(e, !e.pinned)) {
                 n++;
             }
         }
@@ -254,8 +270,14 @@ public final class KeptImages implements Kept, AutoCloseable {
         return t.length() > 80 ? t.substring(0, 80) : t;
     }
 
+    /** The image leased to {@code session}; null when it was dropped meanwhile (the caller maps it again). */
     private Image lease(Entry e, Session session, String name) {
-        e.readers.add(session);
+        synchronized (e) {                                              // against drop: never a reader of an unmapped image
+            if (e.released) {
+                return null;
+            }
+            e.readers.add(session);
+        }
         return new Image() {
             @Override
             public String name() {
@@ -269,28 +291,26 @@ public final class KeptImages implements Kept, AutoCloseable {
 
             @Override
             public Set<String> parts() {
-                return e.parts.keySet();
+                return e.mapped.parts().keySet();
             }
 
             @Override
             public FloatVectors floats(String part) {
-                Part p = part(e, part, "floats");
-                return VectorViews.floats(p.buffer().duplicate().order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer(), p.width(), e);
+                return e.mapped.floats(part, null, e);
             }
 
             @Override
             public DoubleVectors doubles(String part) {
-                Part p = part(e, part, "doubles");
-                return VectorViews.doubles(p.buffer().duplicate().order(ByteOrder.LITTLE_ENDIAN).asDoubleBuffer(), p.width(), e);
+                return e.mapped.doubles(part, null, e);
             }
 
             @Override
             public ByteBuffer bytes(String part) {
-                Part p = part(e, part, "bytes");
+                ByteBuffer b = e.mapped.bytes(part);
                 if (e.released) {
                     throw new IllegalStateException("ENG-5024 the image " + name + " was released; ask again");
                 }
-                return p.buffer().asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN);
+                return b;
             }
 
             @Override
@@ -298,14 +318,6 @@ public final class KeptImages implements Kept, AutoCloseable {
                 return e.size;
             }
         };
-    }
-
-    private static Part part(Entry e, String name, String kind) {
-        Part p = e.parts.get(name);
-        if (p == null || !p.kind().equals(kind)) {
-            throw new IllegalArgumentException("the image has no " + kind + " part " + name);
-        }
-        return p;
     }
 
     /** Maps the image's file when it is there and its header names this key; null when there is none. */
@@ -319,36 +331,12 @@ public final class KeptImages implements Kept, AutoCloseable {
             if (have != null) {
                 return have;
             }
-            List<Region> regions = new ArrayList<>();
-            try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ)) {
-                long size = ch.size();
-                ByteBuffer head = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
-                ch.read(head, 0);
-                head.flip();
-                byte[] magic = new byte[MAGIC.length()];
-                head.get(magic);
-                if (!MAGIC.equals(new String(magic, StandardCharsets.US_ASCII))) {
-                    return null;                                        // not an image of this form: built again
+            try {
+                ImageFile.Mapped m = ImageFile.open(file, mapper, h -> digest.equals(String.valueOf(h.get("digest"))));
+                if (m == null) {
+                    return null;                                        // not an image of this form or this key: built again
                 }
-                long at = head.getLong();
-                int len = (int) head.getLong();
-                ByteBuffer hb = ByteBuffer.allocate(len);
-                ch.read(hb, at);
-                Map<String, Object> header = StrictYaml.readMap(new String(hb.array(), StandardCharsets.UTF_8));
-                if (!digest.equals(String.valueOf(header.get("digest")))) {
-                    return null;
-                }
-                Map<String, Part> parts = new LinkedHashMap<>();
-                for (Object o : (List<?>) header.get("parts")) {
-                    Map<?, ?> p = (Map<?, ?>) o;
-                    long off = ((Number) p.get("offset")).longValue();
-                    long n = ((Number) p.get("length")).longValue();
-                    Region r = n == 0 ? new Region(ByteBuffer.allocate(0), () -> { }) : mapper.map(ch, off, n);
-                    regions.add(r);
-                    parts.put(String.valueOf(p.get("name")), new Part(String.valueOf(p.get("kind")), ((Number) p.get("rows")).intValue(),
-                            ((Number) p.get("width")).intValue(), off, n, r.buffer().order(ByteOrder.LITTLE_ENDIAN)));
-                }
-                Entry e = new Entry(digest, k.snapshot() + "/" + name, file, size, Collections.unmodifiableMap(parts), regions);
+                Entry e = new Entry(digest, k.snapshot() + "/" + name, file, m);
                 for (Entry other : entries.values()) {
                     if (other.group.equals(e.group)) {
                         other.superseded = true;                        // a newer image of the same snapshot and name: the older is not current
@@ -357,7 +345,6 @@ public final class KeptImages implements Kept, AutoCloseable {
                 entries.put(digest, e);
                 return e;
             } catch (IOException | RuntimeException x) {
-                regions.forEach(r -> r.release().run());
                 throw new EngineException("ENG-2010", Kind.UNAVAILABLE, "the kept image " + name + " cannot be read: " + x.getMessage(), Map.of(), x);
             } finally {
                 sweep();
@@ -365,135 +352,32 @@ public final class KeptImages implements Kept, AutoCloseable {
         }
     }
 
-    /** Writes the image to a part file by plain I/O, then moves it into place whole. */
+    /** Writes the image to a part file by plain I/O, then moves it into place whole (the one format: {@link ImageFile}). */
     private void write(Keyed k, String name, String digest, ImageBuilder builder) throws EngineException {
-        Path file = fileOf(k, name, digest);
-        Path part = file.resolveSibling(file.getFileName() + ".part");
+        Map<String, Object> header = new LinkedHashMap<>(engine);
+        header.put("digest", digest);
+        header.put("snapshot", k.snapshot());
+        header.put("name", name);
         try {
-            Files.createDirectories(file.getParent());
-            try (FileChannel ch = FileChannel.open(part, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-                FileWriter w = new FileWriter(ch);
-                ch.write(ByteBuffer.allocate(ALIGN), 0);                // the magic and the header's place, written last
-                w.at = ALIGN;
-                builder.write(w);
-                Map<String, Object> header = new LinkedHashMap<>(engine);
-                header.put("digest", digest);
-                header.put("snapshot", k.snapshot());
-                header.put("name", name);
-                header.put("parts", w.parts);
-                byte[] hb = Canonical.json(header).getBytes(StandardCharsets.UTF_8);
-                long at = w.at;
-                ch.write(ByteBuffer.wrap(hb), at);
-                ByteBuffer head = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
-                head.put(MAGIC.getBytes(StandardCharsets.US_ASCII)).putLong(at).putLong(hb.length).flip();
-                ch.write(head, 0);
-                ch.force(true);
-            }
-            Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
+            ImageFile.write(fileOf(k, name, digest), header, builder);
+        } catch (IOException | UncheckedIOException e) {
             throw new EngineException("ENG-2010", Kind.UNAVAILABLE, "the kept image " + name + " cannot be written: " + e.getMessage(), Map.of(), e);
-        } catch (UncheckedIOException e) {
-            throw new EngineException("ENG-2010", Kind.UNAVAILABLE, "the kept image " + name + " cannot be written: " + e.getMessage(), Map.of(), e);
-        } finally {
-            try {
-                Files.deleteIfExists(part);
-            } catch (IOException e) {
-                // removed with the folder
-            }
         }
     }
 
-    /** An image's parts written in order, each 64-byte aligned, through one row buffer. */
-    private static final class FileWriter implements ImageWriter {
-        final FileChannel ch;
-        final List<Map<String, Object>> parts = new ArrayList<>();
-        final Set<String> names = new java.util.HashSet<>();
-        long at;
-
-        FileWriter(FileChannel ch) {
-            this.ch = ch;
-        }
-
-        private long begin(String part) {
-            if (!names.add(part)) {
-                throw new IllegalArgumentException("the image has a part " + part + " already");
-            }
-            at = (at + ALIGN - 1) / ALIGN * ALIGN;
-            return at;
-        }
-
-        private void end(String part, String kind, int rows, int width, long from) {
-            Map<String, Object> p = new LinkedHashMap<>();
-            p.put("name", part);
-            p.put("kind", kind);
-            p.put("rows", rows);
-            p.put("width", width);
-            p.put("offset", from);
-            p.put("length", at - from);
-            parts.add(p);
-        }
-
-        @Override
-        public void floats(String part, int rows, int width, FloatRows source) throws EngineException {
-            long from = begin(part);
-            float[] row = new float[width];
-            ByteBuffer b = ByteBuffer.allocate(Math.max(4, Math.multiplyExact(4, width))).order(ByteOrder.LITTLE_ENDIAN);
-            try {
-                for (int i = 0; i < rows; i++) {
-                    source.row(i, row);
-                    b.clear();
-                    b.asFloatBuffer().put(row);
-                    b.limit(4 * width);
-                    while (b.hasRemaining()) {
-                        at += ch.write(b, at);
-                    }
-                }
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-            end(part, "floats", rows, width, from);
-        }
-
-        @Override
-        public void doubles(String part, int rows, int width, DoubleRows source) throws EngineException {
-            long from = begin(part);
-            double[] row = new double[width];
-            ByteBuffer b = ByteBuffer.allocate(Math.max(8, Math.multiplyExact(8, width))).order(ByteOrder.LITTLE_ENDIAN);
-            try {
-                for (int i = 0; i < rows; i++) {
-                    source.row(i, row);
-                    b.clear();
-                    b.asDoubleBuffer().put(row);
-                    b.limit(8 * width);
-                    while (b.hasRemaining()) {
-                        at += ch.write(b, at);
-                    }
-                }
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-            end(part, "doubles", rows, width, from);
-        }
-
-        @Override
-        public void bytes(String part, ByteBuffer data) {
-            long from = begin(part);
-            ByteBuffer b = data.duplicate();
-            try {
-                while (b.hasRemaining()) {
-                    at += ch.write(b, at);
-                }
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-            end(part, "bytes", 0, 0, from);
-        }
-    }
-
-    /** Drops what no session leases and is no longer current, then the oldest unleased while over the limit. */
+    /**
+     * Drops what no session leases and is no longer current, then the oldest unleased while over the limit; once closed, every image no
+     * session leases any more (a pinned image whose last reader ended), its file kept.
+     */
     private void sweep() {
+        if (closed) {
+            for (Entry e : List.copyOf(entries.values())) {
+                drop(e, false);
+            }
+            return;
+        }
         for (Entry e : List.copyOf(entries.values())) {
-            if (e.superseded && e.readers.isEmpty()) {
+            if (e.superseded) {
                 drop(e, true);
             }
         }
@@ -503,19 +387,25 @@ public final class KeptImages implements Kept, AutoCloseable {
                 if (total <= limitBytes) {
                     break;
                 }
-                if (e.readers.isEmpty() && drop(e, true)) {
+                if (drop(e, true)) {
                     total -= e.size;
                 }
             }
         }
     }
 
+    /**
+     * Unmaps {@code e} (and deletes its file when {@code delete}) only when no session leases it: the one place an image is unmapped,
+     * checked under the image's lock so no lease is taken between the check and the unmap. False when a session leases it or it is gone.
+     */
     private boolean drop(Entry e, boolean delete) {
-        if (!entries.remove(e.digest, e)) {
-            return false;
+        synchronized (e) {
+            if (!e.readers.isEmpty() || !entries.remove(e.digest, e)) {
+                return false;
+            }
+            e.released = true;                                          // views refuse from here (ENG-5024), then the pages go
         }
-        e.released = true;                                              // views refuse from here (ENG-5024), then the pages go
-        e.regions.forEach(r -> r.release().run());
+        e.mapped.release();
         if (delete) {
             try {
                 Files.deleteIfExists(e.file);
@@ -526,12 +416,18 @@ public final class KeptImages implements Kept, AutoCloseable {
         return true;
     }
 
-    /** Unmaps every image (the files stay: the next start finds them). */
+    /**
+     * Unmaps every image no session leases (the files stay: the next start finds them); an image a session still leases (its call goes on
+     * after a switch-off or a quarantine) is pinned: unmapped when that session's leases end ({@link #release}), never under the call.
+     */
     @Override
     public void close() {
         closed = true;
         for (Entry e : List.copyOf(entries.values())) {
-            drop(e, false);
+            if (!drop(e, false)) {
+                e.pinned = true;
+            }
         }
+        sweep();                                                        // a reader that ended meanwhile: unmapped now
     }
 }

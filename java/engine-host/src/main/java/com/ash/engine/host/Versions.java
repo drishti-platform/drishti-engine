@@ -40,6 +40,15 @@ public final class Versions {
         return v[0] + "." + v[1];
     }
 
+    /**
+     * The part of a version the rule compares, as a sentence names it: {@code major.minor}, and below 1.0 {@code major.minor.patch} when the
+     * patch is not 0 ({@code 0.1.1}; {@code 0.1.0} is {@code 0.1}).
+     */
+    public static String compared(String version) {
+        int[] v = parse(version);
+        return v[0] == 0 && v[2] != 0 ? v[0] + "." + v[1] + "." + v[2] : v[0] + "." + v[1];
+    }
+
     static int[] parse(String v) {
         String[] parts = v.split("-", 2)[0].split("\\.");
         int[] out = new int[3];

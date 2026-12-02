@@ -39,7 +39,7 @@ public record Provided(String api, String tools, String lake, String rachana) {
         };
     }
 
-    /** "provides engine API 0.1, tools 1.1, Lake 0.9, Rachana 0.12". */
+    /** "provides engine API 0.1.1, tools 1.1, Lake 0.9, Rachana 1.1". */
     public String line() {
         StringBuilder b = new StringBuilder("provides engine API ").append(api);
         if (tools != null) {

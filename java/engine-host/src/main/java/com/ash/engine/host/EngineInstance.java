@@ -32,12 +32,25 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * One engine instance and its lifecycle (specification 7.1): init, start, suspend, resume, shutdown. Every call into the engine runs
  * with the engine's loader as the thread's context loader. A call in a state that does not allow it is {@code ENG-5020}; a request or
  * a session on a suspended instance is {@code ENG-5023} ("suspended").
+ *
+ * <p>It is also the boundary for errors (specification 7.4 rule 3, 8.5 rule 7): an exception of the engine is {@code ENG-9000} and the
+ * instance runs on; a stack overflow fails that call only; an out-of-memory error, or any other error of the virtual machine, quarantines
+ * the instance ({@code ENG-5027}): it is FAILED, says why in its health, and refuses every later request until it is started again.
+ *
+ * <p>No lifecycle method holds a lock across the engine's call (review D2): the state moves by compare-and-set (NEW, INITIALISING,
+ * INITIALISED, STARTING, RUNNING; SUSPENDED, RESUMING; any to FAILED or SHUTDOWN), the engine's call runs outside every monitor, and a
+ * return that comes after the instance left the state it was called in (failed late, shut down meanwhile) is discarded: the engine is
+ * shut down at once, on the thread that returned. Given a {@link Lifecycles} gate, every lifecycle call runs on the engine's own thread,
+ * bounded ({@code limits.start-timeout}): a late one is {@code ENG-1017} and the instance FAILED in words; a second transition while one
+ * runs is {@code ENG-5020} at once.
  */
 public final class EngineInstance implements AutoCloseable {
 
@@ -45,18 +58,75 @@ public final class EngineInstance implements AutoCloseable {
     private final ClassLoader loader;
     private final String id;
     private final AtomicInteger inFlight = new AtomicInteger();
-    private volatile LifecycleState state = LifecycleState.NEW;
+    private final Lifecycles gate;
+    private final Duration bound;
+    private final AtomicReference<Phase> phase = new AtomicReference<>(Phase.NEW);
+    private final AtomicReference<String> calling = new AtomicReference<>();
+    private final AtomicBoolean engineShut = new AtomicBoolean();
+    private volatile long stepSince = System.nanoTime();
     private volatile String failure;
     private volatile String reason;
+    private volatile boolean quarantined;
+    private volatile Runnable onQuarantine = () -> { };
 
+    /**
+     * The host's own states of an instance (review D2). {@link LifecycleState} keeps its values: INITIALISING and STARTING are shown as
+     * {@code starting} (the state NEW and INITIALISED), RESUMING as SUSPENDED (requests are refused until it returns).
+     */
+    public enum Phase { NEW, INITIALISING, INITIALISED, STARTING, RUNNING, SUSPENDED, RESUMING, FAILED, SHUTDOWN }
+
+    /** An instance whose lifecycle calls run on the caller's thread, unbounded (the kit, the command line). */
     public EngineInstance(String id, Engine engine, ClassLoader loader) {
+        this(id, engine, loader, null, null);
+    }
+
+    /**
+     * An instance whose lifecycle calls run on {@code gate}'s thread, each bounded by {@code bound} ({@code limits.start-timeout};
+     * null: {@link Lifecycles#START_TIMEOUT}). A null gate runs them on the caller's thread, unbounded.
+     */
+    public EngineInstance(String id, Engine engine, ClassLoader loader, Lifecycles gate, Duration bound) {
         this.id = id;
         this.engine = engine;
         this.loader = loader;
+        this.gate = gate;
+        this.bound = bound == null ? Lifecycles.START_TIMEOUT : bound;
     }
 
     public LifecycleState state() {
-        return state;
+        return state(phase.get());
+    }
+
+    /** The host's state of the instance, finer than {@link #state()}. */
+    public Phase phase() {
+        return phase.get();
+    }
+
+    /** True while init or start runs (Health and Admin say "starting"). */
+    public boolean starting() {
+        Phase p = phase.get();
+        return p == Phase.INITIALISING || p == Phase.STARTING;
+    }
+
+    /** True while a lifecycle call of the engine runs past its bound (the generation is stuck; nothing it holds is unmapped). */
+    public boolean stuck() {
+        return gate != null && gate.stuck();
+    }
+
+    /**
+     * FAILED with {@code words} (a late start, a host's verdict), from any thread, taking no lock (the shape of a quarantine). Nothing
+     * when the instance is shut down or failed already.
+     */
+    public void failStart(String words) {
+        while (true) {
+            Phase p = phase.get();
+            if (p == Phase.SHUTDOWN || p == Phase.FAILED) {
+                return;
+            }
+            failure = words;
+            if (phase.compareAndSet(p, Phase.FAILED)) {
+                return;
+            }
+        }
     }
 
     /** Why init failed, in the engine's words (null when it did not). */
@@ -64,9 +134,23 @@ public final class EngineInstance implements AutoCloseable {
         return failure;
     }
 
+    /** True when an error of the virtual machine in a call quarantined the instance ({@code ENG-5027}); a new instance is the way back. */
+    public boolean quarantined() {
+        return quarantined;
+    }
+
+    /**
+     * The host's one hook at a quarantine (review D1, D4): run once, on the thread that met the error, after the instance is FAILED. The
+     * host abandons the instance's sessions there ({@link Sessions#abandon}: a session a call holds closes when that call ends, so nothing
+     * it maps is unmapped under the call) and releases what it reserved for the engine. A hook that throws is ignored.
+     */
+    public void onQuarantine(Runnable hook) {
+        onQuarantine = hook == null ? () -> { } : hook;
+    }
+
     /** Why the instance is suspended (the administrator's or the licence's words), null when it is not. */
     public String suspendedBecause() {
-        return state == LifecycleState.SUSPENDED ? reason : null;
+        return state() == LifecycleState.SUSPENDED ? reason : null;
     }
 
     public Engine engine() {
@@ -78,36 +162,22 @@ public final class EngineInstance implements AutoCloseable {
         return inFlight.get();
     }
 
-    /** NEW to INITIALISED; a refusal leaves it FAILED with the engine's words. */
-    public synchronized void init(EngineContext context) throws EngineException {
-        require(LifecycleState.NEW, "init");
-        try {
-            within(() -> {
-                engine.init(context);
-                return null;
-            });
-            state = LifecycleState.INITIALISED;
-        } catch (EngineException e) {
-            state = LifecycleState.FAILED;
-            failure = e.getMessage();
-            throw e;
-        }
+    /** A lifecycle call of the engine: what it does, run through {@link #within}. */
+    @FunctionalInterface
+    private interface Step {
+        void run() throws Exception;
     }
 
-    /** INITIALISED to RUNNING; a refusal leaves it FAILED (only shutdown follows). */
-    public synchronized void start() throws EngineException {
-        require(LifecycleState.INITIALISED, "start");
-        try {
-            within(() -> {
-                engine.start();
-                return null;
-            });
-            state = LifecycleState.RUNNING;
-        } catch (EngineException e) {
-            state = LifecycleState.FAILED;
-            failure = e.getMessage();
-            throw e;
-        }
+    /** NEW to INITIALISED; a refusal leaves it FAILED with the engine's words; late: FAILED in words ({@code ENG-1017}). */
+    public void init(EngineContext context) throws EngineException {
+        move(Phase.NEW, Phase.INITIALISING, "init");
+        step("init", Phase.INITIALISING, Phase.INITIALISED, () -> engine.init(context));
+    }
+
+    /** INITIALISED to RUNNING; a refusal leaves it FAILED (only shutdown follows); late: FAILED in words ({@code ENG-1017}). */
+    public void start() throws EngineException {
+        move(Phase.INITIALISED, Phase.STARTING, "start");
+        step("start", Phase.STARTING, Phase.RUNNING, engine::start);
     }
 
     /** init then start, for a host that has nothing to do between them. */
@@ -122,63 +192,158 @@ public final class EngineInstance implements AutoCloseable {
      * get {@code grace} again; then the engine's {@code suspend} is called. State and resources stay.
      */
     public void suspend(String why, Duration grace, Runnable cancelInFlight) throws EngineException {
-        synchronized (this) {
-            require(LifecycleState.RUNNING, "suspend");
-            reason = why == null || why.isBlank() ? "suspended by the administrator" : why;
-            state = LifecycleState.SUSPENDED;                              // the gate: request() and session() refuse from here
+        refuseWhileCalling("suspend");
+        String words = why == null || why.isBlank() ? "suspended by the administrator" : why;
+        if (!phase.compareAndSet(Phase.RUNNING, Phase.SUSPENDED)) {     // the gate: request() and session() refuse from here
+            throw refused(Phase.RUNNING, "suspend");
         }
+        reason = words;
         drain(grace);
         if (inFlight.get() > 0 && cancelInFlight != null) {
             cancelInFlight.run();
             drain(grace);
         }
-        synchronized (this) {
-            if (state != LifecycleState.SUSPENDED) {
-                return;                                                    // shut down meanwhile
-            }
-            try {
-                within(() -> {
-                    engine.suspend();
-                    return null;
-                });
-            } catch (EngineException e) {
-                state = LifecycleState.FAILED;
-                failure = e.getMessage();
-                throw e;
-            }
+        if (phase.get() != Phase.SUSPENDED) {
+            return;                                                    // shut down meanwhile
         }
+        step("suspend", Phase.SUSPENDED, Phase.SUSPENDED, engine::suspend);
     }
 
     /** SUSPENDED to RUNNING; cheap. */
-    public synchronized void resume() throws EngineException {
-        require(LifecycleState.SUSPENDED, "resume");
+    public void resume() throws EngineException {
+        move(Phase.SUSPENDED, Phase.RESUMING, "resume");
+        step("resume", Phase.RESUMING, Phase.RUNNING, engine::resume);
+        reason = null;
+    }
+
+    /** Moves {@code from} to {@code to} for {@code call}, or refuses: {@code ENG-5020}, at once while another lifecycle call runs. */
+    private void move(Phase from, Phase to, String call) throws EngineException {
+        refuseWhileCalling(call);
+        if (!phase.compareAndSet(from, to)) {
+            throw refused(from, call);
+        }
+        stepSince = System.nanoTime();
+    }
+
+    private void refuseWhileCalling(String call) throws EngineException {
+        String running = calling.get();
+        Phase p = phase.get();
+        if (running != null || p == Phase.INITIALISING || p == Phase.STARTING || p == Phase.RESUMING) {
+            long s = Duration.ofNanos(System.nanoTime() - stepSince).toSeconds();
+            String doing = p == Phase.RESUMING ? "resuming" : running != null && !starting() ? "in " + running : "starting";
+            throw new EngineException("ENG-5020", Kind.REFUSED, id + " is " + doing + " (" + s + " s); ask again", Map.of("call", call), null);
+        }
+    }
+
+    private EngineException refused(Phase expected, String call) {
+        return new EngineException("ENG-5020", Kind.REFUSED, id + " is " + state() + "; " + call + " needs " + state(expected));
+    }
+
+    private static LifecycleState state(Phase p) {
+        return switch (p) {
+            case NEW, INITIALISING -> LifecycleState.NEW;
+            case INITIALISED, STARTING -> LifecycleState.INITIALISED;
+            case RUNNING -> LifecycleState.RUNNING;
+            case SUSPENDED, RESUMING -> LifecycleState.SUSPENDED;
+            case FAILED -> LifecycleState.FAILED;
+            case SHUTDOWN -> LifecycleState.SHUTDOWN;
+        };
+    }
+
+    /**
+     * Runs one lifecycle call of the engine, on the gate's thread when there is one (bounded) or on this thread. The call's own tail runs
+     * on the thread that ran it: {@code during} to {@code after}; a refusal or failure FAILED with the engine's words; a return after the
+     * instance left {@code during} (late and failed, shut down meanwhile) discarded by shutting the engine down there and then.
+     */
+    private void step(String name, Phase during, Phase after, Step call) throws EngineException {
+        java.util.concurrent.Callable<Void> work = () -> {
+            calling.set(name);
+            try {
+                within(() -> {
+                    call.run();
+                    return null;
+                });
+            } catch (EngineException e) {
+                calling.set(null);
+                if (phase.compareAndSet(during, Phase.FAILED)) {
+                    failure = e.getMessage();
+                } else {
+                    discardIfGone();
+                }
+                throw e;
+            } finally {
+                calling.set(null);
+            }
+            if (!phase.compareAndSet(during, after)) {
+                discardIfGone();
+            }
+            return null;
+        };
+        if (gate == null) {
+            try {
+                work.call();
+            } catch (EngineException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new EngineException("ENG-9000", Kind.FAILED, id + " failed: " + e, Map.of(), e);
+            }
+            return;
+        }
         try {
-            within(() -> {
-                engine.resume();
-                return null;
-            });
-            reason = null;
-            state = LifecycleState.RUNNING;
+            gate.call(name, bound, work, null);
         } catch (EngineException e) {
-            state = LifecycleState.FAILED;
-            failure = e.getMessage();
+            if ("ENG-1017".equals(e.code())) {
+                failStart(e.getMessage());                             // late: the generation is FAILED in words; its return is discarded
+            }
             throw e;
+        }
+    }
+
+    /** A late return into an instance that is FAILED or SHUTDOWN: what the engine acquired is released at once (shutdown, once). */
+    private void discardIfGone() {
+        Phase p = phase.get();
+        if (p == Phase.FAILED || p == Phase.SHUTDOWN) {
+            shutEngineOnce();
+        }
+    }
+
+    private void shutEngineOnce() {
+        if (engineShut.compareAndSet(false, true)) {
+            try {
+                within(() -> {
+                    engine.shutdown();
+                    return null;
+                });
+            } catch (EngineException e) {
+                failure = failure == null ? "shutdown failed" : failure;
+            }
         }
     }
 
     /**
      * The instance's health (specification 7.4): the engine's own verdict, corrected by the host where it contradicts the lifecycle
-     * state the host owns (the host's words are added, the engine's kept). An engine that throws is DEGRADED while running. Cheap; calls
-     * no I/O of its own; safe from any thread in any state.
+     * state the host owns (the host's words are added, the engine's kept). A suspended instance says the suspension's words, a failed or
+     * quarantined one its failure's, whatever the engine says. An engine that throws is DEGRADED while running. Cheap; calls no I/O of
+     * its own; safe from any thread in any state.
      */
     public Health health() {
-        LifecycleState s = state;
         Instant now = Instant.now();
+        if (starting()) {                                              // the engine is not asked while its init or start runs
+            return Health.down(now, "starting (" + Duration.ofNanos(System.nanoTime() - stepSince).toSeconds() + " s)");
+        }
+        LifecycleState s = state();
+        if (s == LifecycleState.SUSPENDED && reason != null || s == LifecycleState.FAILED && failure != null) {
+            return withState(Health.of(s, now), s);
+        }
         Health own;
         try {
             own = engine.health();
         } catch (RuntimeException | LinkageError e) {
             own = null;
+        } catch (VirtualMachineError e) {
+            contain(e);
+            own = null;
+            s = state();
         }
         if (own == null) {
             Health base = Health.of(s, now);
@@ -211,6 +376,9 @@ public final class EngineInstance implements AutoCloseable {
             return own == null ? EngineStats.empty(Instant.now()) : own;
         } catch (RuntimeException | LinkageError e) {
             return EngineStats.empty(Instant.now());
+        } catch (VirtualMachineError e) {
+            contain(e);
+            return EngineStats.empty(Instant.now());
         }
     }
 
@@ -222,12 +390,15 @@ public final class EngineInstance implements AutoCloseable {
 
     /** Throws {@code ENG-5023} when suspended, {@code ENG-5020} when not running at all; returns when requests are served. */
     public void admit() throws EngineException {
-        LifecycleState s = state;
+        LifecycleState s = state();
         if (s == LifecycleState.RUNNING) {
             return;
         }
         if (s == LifecycleState.SUSPENDED) {
             throw new EngineException("ENG-5023", Kind.REFUSED, id + " is suspended" + (reason == null ? "" : ": " + reason));
+        }
+        if (s == LifecycleState.FAILED && quarantined) {
+            throw new EngineException("ENG-5027", Kind.UNAVAILABLE, id + " is quarantined: " + failure);
         }
         throw new EngineException("ENG-5020", Kind.REFUSED, id + " is " + s + "; requests and sessions need a running instance");
     }
@@ -243,7 +414,11 @@ public final class EngineInstance implements AutoCloseable {
         }
     }
 
-    /** Runs {@code call} with the engine's loader as the context loader; an EngineException passes, anything else is {@code ENG-9000}. */
+    /**
+     * Runs {@code call} with the engine's loader as the context loader: the boundary for errors. An EngineException passes; any other
+     * exception, a linkage error and a stack overflow are {@code ENG-9000} for this call only; an out-of-memory error or another error of
+     * the virtual machine quarantines the instance and is {@code ENG-5027}.
+     */
     public <T> T within(Callable<T> call) throws EngineException {
         Thread t = Thread.currentThread();
         ClassLoader before = t.getContextClassLoader();
@@ -252,27 +427,75 @@ public final class EngineInstance implements AutoCloseable {
             return call.call();
         } catch (EngineException e) {
             throw e;
-        } catch (Exception | LinkageError e) {
+        } catch (Exception | LinkageError | StackOverflowError e) {
             throw new EngineException("ENG-9000", Kind.FAILED, id + " failed: " + e, Map.of(), e);
+        } catch (VirtualMachineError e) {
+            throw contain(e);
         } finally {
             t.setContextClassLoader(before);
         }
     }
 
-    /** Any state to SHUTDOWN (sessions are the caller's to close first); harmless twice. */
-    public synchronized void shutdown() {
-        if (state == LifecycleState.SHUTDOWN) {
+    /**
+     * An error of the virtual machine met at the boundary. A stack overflow is the call's alone. Anything else (out of memory, an internal
+     * error) leaves the engine's state untrustworthy: the instance is quarantined, FAILED with the words, and refuses every later request.
+     * Its sessions are the host's to abandon (never to close: a call may still run on them): the host's {@link #onQuarantine} hook.
+     */
+    private EngineException contain(VirtualMachineError e) {
+        if (e instanceof StackOverflowError) {
+            return new EngineException("ENG-9000", Kind.FAILED, id + " failed: " + e, Map.of(), e);
+        }
+        String words = (e instanceof OutOfMemoryError ? "out of memory" : "an error of the virtual machine (" + e.getClass().getSimpleName() + ")")
+                + " in a call: quarantined; start it again or restart the node";
+        boolean first = false;
+        if (phase.get() != Phase.SHUTDOWN && !quarantined) {           // no lock: the thread may meet the error under any monitor
+            failure = words;
+            quarantined = true;
+            Phase p;
+            do {
+                p = phase.get();
+            } while (p != Phase.SHUTDOWN && !phase.compareAndSet(p, Phase.FAILED));
+            first = true;                                               // two threads at once may both run the hook: abandon is idempotent
+        }
+        if (first) {
+            try {
+                onQuarantine.run();                                     // the host abandons the sessions (never closes them under a call)
+            } catch (RuntimeException | Error x) {
+                // the quarantine stands; the host's own words say what it could not release
+            }
+        }
+        return new EngineException("ENG-5027", Kind.UNAVAILABLE, id + " is quarantined: " + words, Map.of(), e);
+    }
+
+    /**
+     * Any state to SHUTDOWN (sessions are the caller's to abandon first: {@link Sessions#abandon}); harmless twice. When a lifecycle call
+     * of the engine still runs (a stuck or slow init or start), it is not waited for: that call ends by shutting the engine down on its
+     * own thread, and nothing it holds is unmapped meanwhile. Otherwise the engine's shutdown runs bounded like the other calls; a late
+     * one leaves the instance SHUTDOWN with the words (its thread runs on; what it holds stays pinned).
+     */
+    public void shutdown() {
+        Phase was = phase.getAndSet(Phase.SHUTDOWN);
+        if (was == Phase.SHUTDOWN) {
             return;
         }
-        state = LifecycleState.SHUTDOWN;
         reason = null;
+        if (calling.get() != null || gate != null && gate.busy()) {
+            return;                                                    // the running call's tail shuts the engine down when it returns
+        }
+        if (gate == null) {
+            shutEngineOnce();
+            return;
+        }
+        if (!engineShut.compareAndSet(false, true)) {
+            return;
+        }
         try {
-            within(() -> {
+            gate.call("shutdown", bound, () -> within(() -> {
                 engine.shutdown();
                 return null;
-            });
+            }), null);
         } catch (EngineException e) {
-            failure = "shutdown failed";
+            failure = "ENG-1017".equals(e.code()) ? e.getMessage() : "shutdown failed";
         }
     }
 
@@ -280,12 +503,6 @@ public final class EngineInstance implements AutoCloseable {
     @Override
     public void close() {
         shutdown();
-    }
-
-    private void require(LifecycleState expected, String call) throws EngineException {
-        if (state != expected) {
-            throw new EngineException("ENG-5020", Kind.REFUSED, id + " is " + state + "; " + call + " needs " + expected);
-        }
     }
 
     private void drain(Duration grace) {

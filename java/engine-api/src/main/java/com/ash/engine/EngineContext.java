@@ -66,4 +66,12 @@ public interface EngineContext {
     default Kept kept() {
         return Kept.NONE;
     }
+
+    /**
+     * The host's worker seam (specification 5.4, engine API 0.1.1): the only way an engine has a process. A host without it answers
+     * {@link Workers#NONE}, whose every start is {@code ENG-7005} in words. An engine that calls it declares {@code api: "0.1.1"}.
+     */
+    default Workers workers() {
+        return Workers.NONE;
+    }
 }

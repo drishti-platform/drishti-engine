@@ -16,14 +16,7 @@
 package com.ash.sample.engines;
 
 import com.ash.engine.Control;
-import com.ash.engine.Descriptor;
-import com.ash.engine.Descriptors;
-import com.ash.engine.Engine;
-import com.ash.engine.EngineContext;
-import com.ash.engine.EngineMeter;
-import com.ash.engine.EngineStats;
-import com.ash.engine.Health;
-import com.ash.engine.LifecycleState;
+import com.ash.engine.EngineBase;
 import com.ash.engine.Inputs;
 import com.ash.engine.Session;
 import com.ash.engine.Snapshot;
@@ -33,67 +26,16 @@ import com.ash.engine.Snapshot;
  * host offers a grouped scan the source groups and sums; otherwise the engine scans and sums in ID order. Option
  * {@code force-fixed-order} never uses the grouped scan, so AMOUNT is the same bits wherever it runs (specification 8.1 rule 6).
  */
-public final class GroupTotalsEngine implements Engine {
+public final class GroupTotalsEngine extends EngineBase {
 
     static final String ID = "group-totals";
 
-    private volatile EngineContext context;
-    private volatile EngineMeter meter = EngineMeter.unstarted();
-    private volatile LifecycleState lifecycle = LifecycleState.NEW;
-
-    /** The jar's descriptor, read at the first call (ENGINE_SPEC 4.1: constant, at constant cost); every later call returns it. */
-    private volatile Descriptor descriptor;
-
-    @Override
-    public Descriptor descriptor() {
-        Descriptor d = descriptor;
-        if (d == null) {
-            d = Descriptors.of(GroupTotalsEngine.class, ID);
-            descriptor = d;
-        }
-        return d;
-    }
-
-    @Override
-    public void init(EngineContext context) {
-        this.context = context;
-        this.meter = new EngineMeter(context.clock());
-        this.lifecycle = LifecycleState.INITIALISED;
+    public GroupTotalsEngine() {
+        super(ID);
     }
 
     @Override
     public Session session(Snapshot snapshot, Inputs inputs, Control control) {
-        return new GroupTotalsSession(context, meter, descriptor().schema("totals"), snapshot, inputs, context.options().flag("force-fixed-order"));
-    }
-
-    @Override
-    public void start() {
-        lifecycle = LifecycleState.RUNNING;
-    }
-
-    @Override
-    public void suspend() {
-        lifecycle = LifecycleState.SUSPENDED;
-    }
-
-    @Override
-    public void resume() {
-        lifecycle = LifecycleState.RUNNING;
-    }
-
-    @Override
-    public Health health() {
-        return Health.of(lifecycle, meter.snapshot().takenAt());
-    }
-
-    @Override
-    public EngineStats stats() {
-        return meter.snapshot();
-    }
-
-    @Override
-    public void shutdown() {
-        lifecycle = LifecycleState.SHUTDOWN;
-        context = null;
+        return new GroupTotalsSession(context(), meter(), descriptor().schema("totals"), snapshot, inputs, context().options().flag("force-fixed-order"));
     }
 }

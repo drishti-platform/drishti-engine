@@ -160,7 +160,7 @@ public final class KitRun {
         } else {
             out.add(Result.fail("lifecycle", d.id(), "lifecycle", "no case answers with a table, so the lifecycle cannot be proven"));
         }
-        out.addAll(Gates.coverage(host, cases, resources));
+        out.addAll(Gates.coverage(host, cases, resources, laws.optionalProof()));
         out.addAll(Gates.oracles(d, cases, explain.counts()));
         out.addAll(Gates.additive(d, cases, s.previous()));
         return new Report(d.id(), d.version(), subject.label(), out, cases.size(), explain.counts(),
@@ -214,7 +214,7 @@ public final class KitRun {
         laws.forEach((g, n) -> b.append("| ").append(g).append(" | ").append(n[0]).append(" | ").append(n[1]).append(" |\n"));
         b.append("\nExplain: ").append(r.explain().cells()).append(" cells, ").append(r.explain().steps()).append(" steps, ")
                 .append(r.explain().opaque()).append(" opaque; workbook names recalculated: ").append(r.explain().namesEqual()).append(" of ")
-                .append(r.explain().names()).append(" equal.\n");
+                .append(r.explain().names()).append(" equal; ").append(r.explain().rows()).append(" rows found by key.\n");
         b.append("\nNot checked by this kit: the process binding (law binding; an engine that lists process fails), memoryBytes() against a heap measurement, "
                 + "a case file's `file:` inputs, supplier ports and peers.\n");
         if (!r.passed()) {

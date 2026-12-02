@@ -16,7 +16,9 @@
 package com.ash.engine;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.TreeSet;
 
 /** Answers in their one form: the status follows from the tables and the missing inputs; the stamp from {@link Stamps}. */
 public final class Answers {
@@ -50,5 +52,28 @@ public final class Answers {
         List<String> n = new ArrayList<>(a.notes());
         n.addAll(notes);
         return new Answer(a.status(), a.tables(), a.missing(), a.stamp(), n);
+    }
+
+    /** The note of an answer that holds outputs answered without an input they declare optional (8.2 rule 5). */
+    public static String withoutNote(String input, List<String> outputs) {
+        return "answered without " + input + ": " + String.join(", ", new TreeSet<>(outputs));
+    }
+
+    /** {@code a} with one such note per input of {@code absent} (sorted) that an output among a's tables declares optional; a itself when none. */
+    public static Answer withoutOptional(Answer a, Descriptor d, Collection<String> absent) {
+        List<String> notes = new ArrayList<>();
+        for (String input : new TreeSet<>(absent)) {
+            List<String> outs = new ArrayList<>();
+            for (Table t : a.tables()) {
+                Descriptor.Output o = d.output(t.schema().name());
+                if (o != null && o.optional().contains(input)) {
+                    outs.add(t.schema().name());
+                }
+            }
+            if (!outs.isEmpty()) {
+                notes.add(withoutNote(input, outs));
+            }
+        }
+        return notes.isEmpty() ? a : withNotes(a, notes);
     }
 }

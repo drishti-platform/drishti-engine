@@ -17,15 +17,10 @@ package com.ash.sample.engines;
 
 import com.ash.engine.Answer;
 import com.ash.engine.Assembling;
+import com.ash.engine.ColumnSchema;
 import com.ash.engine.Control;
-import com.ash.engine.Descriptor;
-import com.ash.engine.Descriptors;
-import com.ash.engine.Engine;
+import com.ash.engine.EngineBase;
 import com.ash.engine.EngineContext;
-import com.ash.engine.EngineMeter;
-import com.ash.engine.EngineStats;
-import com.ash.engine.Health;
-import com.ash.engine.LifecycleState;
 import com.ash.engine.EngineException;
 import com.ash.engine.EngineException.Kind;
 import com.ash.engine.InputTable;
@@ -33,14 +28,12 @@ import com.ash.engine.Inputs;
 import com.ash.engine.MemoryBudget;
 import com.ash.engine.Partial;
 import com.ash.engine.Request;
-import com.ash.engine.Scan;
 import com.ash.engine.Session;
 import com.ash.engine.Snapshot;
 import com.ash.engine.Stamp;
 import com.ash.engine.Status;
 import com.ash.engine.Table;
 import com.ash.engine.TableSchema;
-import com.ash.engine.Filter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -51,36 +44,25 @@ import java.util.Objects;
  * changes applied atomically, partials and their assembly, a what-if table over the input, an interim answer, explanations whose
  * formulas recompute, and a formula workbook.
  */
-public final class WmeanEngine implements Engine, Assembling {
+public final class WmeanEngine extends EngineBase implements Assembling {
 
     static final String ID = "wmean";
     static final String INPUT = "observations";
     static final String OUTPUT = "mean-by-group";
     static final List<String> COLUMNS = List.of("ID", "GROUP", "VALUE", "WEIGHT");
 
-    private volatile EngineContext context;
-    private volatile EngineMeter meter = EngineMeter.unstarted();
-    private volatile LifecycleState lifecycle = LifecycleState.NEW;
+    /** The observation columns as a view asks them, each in its carrier. */
+    static final List<ColumnSchema> VIEW = List.of(ColumnSchema.of("ID", "string", true), ColumnSchema.of("GROUP", "string", true),
+            ColumnSchema.of("VALUE", "number", true), ColumnSchema.of("WEIGHT", "number", true));
+
     private volatile TableSchema schema;
 
-    /** The jar's descriptor, read at the first call (ENGINE_SPEC 4.1: constant, at constant cost); every later call returns it. */
-    private volatile Descriptor descriptor;
-
-    @Override
-    public Descriptor descriptor() {
-        Descriptor d = descriptor;
-        if (d == null) {
-            d = Descriptors.of(WmeanEngine.class, ID);
-            descriptor = d;
-        }
-        return d;
+    public WmeanEngine() {
+        super(ID);
     }
 
     @Override
-    public void init(EngineContext context) {
-        this.context = context;
-        this.meter = new EngineMeter(context.clock());
-        this.lifecycle = LifecycleState.INITIALISED;
+    protected void onInit(EngineContext context) {
         this.schema = descriptor().schema(OUTPUT);
     }
 
@@ -88,20 +70,19 @@ public final class WmeanEngine implements Engine, Assembling {
     public Session session(Snapshot snapshot, Inputs inputs, Control control) throws EngineException {
         InputTable t = inputs.table(INPUT);
         if (!t.present()) {
-            return new WmeanSession(context, meter, schema, snapshot, null, List.of(), null);
+            return new WmeanSession(context(), meter(), schema, snapshot, null, List.of(), null);
         }
         List<String> lacking = COLUMNS.stream().filter(c -> !t.columns().contains(c)).toList();
         if (!lacking.isEmpty()) {
-            return new WmeanSession(context, meter, schema, snapshot, null, lacking, null);
+            return new WmeanSession(context(), meter(), schema, snapshot, null, lacking, null);
         }
-        MemoryBudget.Reservation hold = context.memory().reserve(65_536 + 40L * Math.max(t.rows(), 0), INPUT);
+        MemoryBudget.Reservation hold = context().memory().reserve(65_536 + 40L * Math.max(t.rows(), 0), INPUT);
         try {
             Observations.Builder rows = new Observations.Builder();
-            t.scan(new Scan(COLUMNS, Filter.ALL, 4_096), batch -> {
-                control.check();
-                rows.add(batch);
-            });
-            return new WmeanSession(context, meter, schema, snapshot, rows.build(), List.of(), hold);
+            control.check();
+            rows.add(t.columns(VIEW));                                  // the columns read in place (API 0.1.1), the rows kept are copied
+            control.check();
+            return new WmeanSession(context(), meter(), schema, snapshot, rows.build(), List.of(), hold);
         } catch (EngineException | RuntimeException e) {
             hold.close();
             throw e;
@@ -126,36 +107,5 @@ public final class WmeanEngine implements Engine, Assembling {
         control.check();
         Table out = Sums.merge(tables).table(schema);
         return new Answer(Status.COMPLETE, List.of(out), List.of(), first, List.of());
-    }
-
-    @Override
-    public void start() {
-        lifecycle = LifecycleState.RUNNING;
-    }
-
-    @Override
-    public void suspend() {
-        lifecycle = LifecycleState.SUSPENDED;
-    }
-
-    @Override
-    public void resume() {
-        lifecycle = LifecycleState.RUNNING;
-    }
-
-    @Override
-    public Health health() {
-        return Health.of(lifecycle, meter.snapshot().takenAt());
-    }
-
-    @Override
-    public EngineStats stats() {
-        return meter.snapshot();
-    }
-
-    @Override
-    public void shutdown() {
-        lifecycle = LifecycleState.SHUTDOWN;
-        context = null;
     }
 }

@@ -36,7 +36,7 @@ public final class Gates {
     }
 
     /** Coverage: every output, every enumerated value, every declared input column read, every own code, NOT_FOUND per required input. */
-    public static List<Result> coverage(KitHost host, List<Cases.Case> cases, ClassLoader resources) {
+    public static List<Result> coverage(KitHost host, List<Cases.Case> cases, ClassLoader resources, Map<String, Boolean> optionalProof) {
         Descriptor d = host.descriptor();
         List<String> gaps = new ArrayList<>();
         Set<String> asked = new TreeSet<>();
@@ -74,6 +74,14 @@ public final class Gates {
                 }
             }
         });
+        d.outputs().forEach((o, out) -> out.optional().forEach(i -> {
+            Boolean moved = optionalProof.get(o + " " + i);
+            if (moved == null) {
+                gaps.add("no case gives " + i + " and asks " + o + " under the absence law");
+            } else if (!moved) {
+                gaps.add("no case shows " + i + " changing " + o + ": write one, or remove it from optional");
+            }
+        }));
         Set<String> read = host.recorder().read();
         d.inputs().forEach((name, in) -> {
             if (!in.open()) {

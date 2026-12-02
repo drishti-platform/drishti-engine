@@ -18,6 +18,7 @@ package com.ash.engine.tck;
 import com.ash.engine.inputs.RowInputs;
 import com.ash.engine.Answer;
 import com.ash.engine.Assembling;
+import com.ash.engine.Cell;
 import com.ash.engine.ColumnSchema;
 import com.ash.engine.Descriptor;
 import com.ash.engine.Descriptors;
@@ -36,6 +37,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** The descriptor, contracts and lifecycle groups (sections 6.3, 6.4, 3.4, 5.2, 7, 8.5 of the specification). */
 public final class Checks {
@@ -49,6 +51,8 @@ public final class Checks {
         List<Result> out = new ArrayList<>();
         List<String> p = Descriptors.problems(d);
         out.add(Result.of("descriptor", d.id(), "rules", p.isEmpty() ? null : String.join("; ", p), null));
+        out.add(Result.of("descriptor", d.id(), "names", nameClash(d), null));
+        out.add(Result.of("descriptor", d.id(), "optional inputs", unread(d), null));
         try {
             Engine e = host.within(() -> host.subject().create());
             Descriptor said = host.within(e::descriptor);
@@ -64,6 +68,42 @@ public final class Checks {
             out.add(Result.fail("descriptor", d.id(), "equals the file", "the engine cannot be created: " + ex));
         }
         return out;
+    }
+
+    /** Two pairs that give one OUT_ or KEY_ name (8.3 rule 5), as words; null when none. */
+    static String nameClash(Descriptor d) {
+        Map<String, String> seen = new java.util.HashMap<>();
+        List<String> p = new ArrayList<>();
+        d.outputs().forEach((o, out) -> {
+            for (Descriptor.Column c : out.columns()) {
+                if (c.measure()) {
+                    clash(seen, p, Cell.outName(o, c.name()), o + "." + c.name());
+                }
+            }
+            for (String k : out.key()) {
+                clash(seen, p, Cell.keyName(o, k), o + "." + k);
+            }
+        });
+        return p.isEmpty() ? null : String.join("; ", p);
+    }
+
+    private static void clash(Map<String, String> seen, List<String> p, String name, String who) {
+        String was = seen.putIfAbsent(name, who);
+        if (was != null) {
+            p.add(name + " is the name of " + was + " and of " + who);
+        }
+    }
+
+    /** Inputs that are not required and that no output declares (needs, needs-any or optional); null when none. */
+    static String unread(Descriptor d) {
+        List<String> p = new ArrayList<>();
+        d.inputs().forEach((n, in) -> {
+            boolean named = d.outputs().values().stream().anyMatch(o -> o.needs().contains(n) || o.needsAny().contains(n) || o.optional().contains(n));
+            if (!in.required() && !in.open() && !named) {
+                p.add(n + " is not required and no output declares it (needs, needs-any or optional)");
+            }
+        });
+        return p.isEmpty() ? null : String.join("; ", p);
     }
 
     /** The session's capability interfaces against the descriptor (rule [K] of 4.3). */

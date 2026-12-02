@@ -1,0 +1,137 @@
+/*
+ * Drishti Engine · engines by contract, proven with a JDK only.
+ *
+ * Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>.
+ * All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL.
+ *
+ * This file is the confidential and proprietary property of Ashutosh Sinha.
+ * Unauthorised copying, use, modification, distribution or disclosure of this
+ * file, via any medium, is strictly prohibited except with the express prior
+ * written permission of the copyright holder.
+ *
+ * See the LICENSE file in the root of this repository for the full terms.
+ */
+package com.ash.engine.host;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ash.engine.DoubleVectors;
+import com.ash.engine.EngineException;
+import com.ash.engine.FloatVectors;
+import com.ash.engine.Lease;
+import com.ash.engine.RowSet;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The one image file format (specification 18 rule 8), shared by kept images and the host's input vectors: parts 64-byte aligned, the
+ * header after them, written whole; a vector part mapped in pieces of at most a piece's bytes, a row never across two.
+ */
+class ImageFileTest {
+
+    /** The JDK's mapping, counting the regions mapped and released. */
+    static final class Counting implements KeptImages.Mapper {
+        final AtomicInteger mapped = new AtomicInteger();
+        final AtomicInteger released = new AtomicInteger();
+
+        @Override
+        public KeptImages.Region map(FileChannel channel, long offset, long length) throws java.io.IOException {
+            mapped.incrementAndGet();
+            return new KeptImages.Region(channel.map(FileChannel.MapMode.READ_ONLY, offset, length), released::incrementAndGet);
+        }
+    }
+
+    private static Path written(Path dir) throws Exception {
+        Path f = dir.resolve("a/x.kept");
+        ByteBuffer lengths = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN);
+        lengths.asIntBuffer().put(new int[] {3, 3, 2, -1, 3});
+        ImageFile.write(f, Map.of("digest", "d1", "name", "x"), w -> {
+            w.doubles("rows", 5, 3, (i, into) -> {
+                for (int j = 0; j < 3; j++) {
+                    into[j] = i == 3 || i == 2 && j == 2 ? 0 : 10 * i + j;
+                }
+            });
+            w.floats("f", 4, 2, (i, into) -> {
+                into[0] = i;
+                into[1] = -i;
+            });
+            w.bytes("length", lengths);
+            w.bytes("skeleton", ByteBuffer.wrap("ids".getBytes(StandardCharsets.UTF_8)));
+        });
+        return f;
+    }
+
+    @Test
+    void aVectorPartIsMappedInPiecesBehindOneViewWithARowNeverAcrossTwo(@TempDir Path dir) throws Exception {
+        Path f = written(dir);
+        assertThat(Files.list(f.getParent()).map(p -> p.getFileName().toString())).containsExactly("x.kept");   // no part file left
+        Counting c = new Counting();
+        ImageFile.Mapped m = ImageFile.open(f, c, h -> "d1".equals(h.get("digest")), 50);    // 50 bytes: two rows of 24 a piece
+        assertThat(m).isNotNull();
+        assertThat(m.header()).containsEntry("name", "x");
+        assertThat(m.parts().keySet()).containsExactly("rows", "f", "length", "skeleton");
+        assertThat(m.parts().get("rows").offset() % 64).isZero();
+        assertThat(c.mapped.get()).isEqualTo(3 + 1 + 1 + 1);                                   // rows in three pieces; f (32 bytes) in one
+        DoubleVectors v = m.doubles("rows", "length", Lease.FOREVER);
+        assertThat(v.rows()).isEqualTo(5);
+        for (int i = 0; i < 5; i++) {
+            assertThat(v.row(i).remaining()).isEqualTo(3);
+        }
+        assertThat(v.value(4, 2)).isEqualTo(42);
+        assertThat(v.length(2)).isEqualTo(2);
+        assertThat(v.length(3)).isEqualTo(-1);
+        double[] acc = new double[3];
+        v.addInto(acc, RowSet.all(5));
+        assertThat(acc).containsExactly(0 + 10 + 20 + 0 + 40, 1 + 11 + 21 + 0 + 41, 2 + 12 + 0 + 0 + 42);
+        FloatVectors fv = m.floats("f", null, Lease.FOREVER);
+        assertThat(fv.rows()).isEqualTo(4);
+        assertThat(fv.value(3, 1)).isEqualTo(-3f);
+        assertThat(StandardCharsets.UTF_8.decode(m.bytes("skeleton")).toString()).isEqualTo("ids");
+        assertThatThrownBy(() -> m.doubles("f", null, Lease.FOREVER)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("doubles part f");
+        m.release();
+        assertThat(c.released.get()).isEqualTo(c.mapped.get());
+    }
+
+    @Test
+    void theDefaultPieceHoldsASmallPartWhole(@TempDir Path dir) throws Exception {
+        Counting c = new Counting();
+        ImageFile.Mapped m = ImageFile.open(written(dir), c, h -> true);
+        assertThat(c.mapped.get()).isEqualTo(4);
+        assertThat(m.doubles("rows", null, Lease.FOREVER).value(1, 1)).isEqualTo(11);
+        assertThat(m.size()).isEqualTo(Files.size(dir.resolve("a/x.kept")));
+        m.release();
+    }
+
+    @Test
+    void aFileOfAnotherFormOrAnotherKeyIsNotMapped(@TempDir Path dir) throws Exception {
+        Path f = written(dir);
+        Counting c = new Counting();
+        assertThat(ImageFile.open(f, c, h -> "other".equals(h.get("digest")))).isNull();
+        Path junk = dir.resolve("junk.kept");
+        Files.write(junk, new byte[100]);
+        assertThat(ImageFile.open(junk, c, h -> true)).isNull();
+        assertThat(c.mapped.get()).isZero();
+    }
+
+    @Test
+    void aBuilderThatFailsLeavesNoFile(@TempDir Path dir) {
+        Path f = dir.resolve("b/y.kept");
+        assertThatThrownBy(() -> ImageFile.write(f, Map.of(), w -> {
+            w.bytes("a", ByteBuffer.allocate(4));
+            throw new EngineException("ENG-9000", EngineException.Kind.FAILED, "stop");
+        })).isInstanceOf(EngineException.class);
+        assertThat(Files.exists(f)).isFalse();
+        assertThat(Files.exists(f.resolveSibling("y.kept.part"))).isFalse();
+    }
+}

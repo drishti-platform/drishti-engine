@@ -29,6 +29,14 @@ public interface DoubleVectors {
     /** Every row's length. */
     int width();
 
+    /**
+     * Row {@code i}'s own length (API 0.1.1): {@link #width()} for a full row, less for a shorter one (the values past it read as zero), -1
+     * for a row that has no vector. A host that holds rows of one length keeps this default.
+     */
+    default int length(int i) {
+        return width();
+    }
+
     /** The lease the rows are read under. */
     Lease lease();
 

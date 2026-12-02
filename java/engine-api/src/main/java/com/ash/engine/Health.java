@@ -16,12 +16,14 @@
 package com.ash.engine;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 /**
- * An engine's answer to "are you well?" (specification 7.4). A value, built from what the engine already knows: it is never computed by
- * probing a source, a file or a peer.
+ * A part's answer to "are you well?" (specification 7.4): the one health shape of the family, for an engine, a connector, a module and a
+ * pack alike. A value, built from what the part already knows: it is never computed by probing a source, a file or a peer. Per-check
+ * detail is the reasons: one line per failed check, each starting with the check's name.
  *
  * @param state     the verdict; consistent with the lifecycle state (see {@link State})
  * @param reasons   why, in words a person may read (empty for a plain UP); never row values
@@ -44,7 +46,29 @@ public record Health(State state, List<String> reasons, Instant checkedAt) {
         public boolean serving() {
             return this == UP || this == DEGRADED;
         }
+
+        /** How serious, as an explicit number (never the declaration order): UP 0, DEGRADED 1, SUSPENDED 2, DOWN 3. Gauges show it. */
+        public int severity() {
+            return switch (this) {
+                case UP -> 0;
+                case DEGRADED -> 1;
+                case SUSPENDED -> 2;
+                case DOWN -> 3;
+            };
+        }
+
+        /** The more serious of two by {@link #severity}: DOWN over SUSPENDED over DEGRADED over UP. */
+        public State worst(State other) {
+            return other.severity() > severity() ? other : this;
+        }
     }
+
+    /**
+     * The first words of the one reason that says a part's live updates are paused (a broker is absent or unreachable; the data already
+     * loaded is served). Such a part shows {@code DEGRADED} on its own row; a roll-up ({@link #with}) skips it while that is its only reason,
+     * so a site without a broker is not degraded overall (owner ruling 2026-11-30). Build it with {@link #livePaused}.
+     */
+    public static final String LIVE_PAUSED = "live updates paused";
 
     public Health {
         Objects.requireNonNull(state, "state");
@@ -58,6 +82,16 @@ public record Health(State state, List<String> reasons, Instant checkedAt) {
 
     public static Health degraded(Instant at, String... why) {
         return new Health(State.DEGRADED, List.of(why), at);
+    }
+
+    /** DEGRADED with one reason per failed check, each starting with the check's name. */
+    public static Health degraded(Instant at, List<String> why) {
+        return new Health(State.DEGRADED, why, at);
+    }
+
+    /** DEGRADED for one reason only: live updates are paused, and why ({@link #LIVE_PAUSED}). */
+    public static Health livePaused(Instant at, String why) {
+        return degraded(at, why == null || why.isBlank() ? LIVE_PAUSED : LIVE_PAUSED + ": " + why);
     }
 
     public static Health down(Instant at, String... why) {
@@ -78,6 +112,28 @@ public record Health(State state, List<String> reasons, Instant checkedAt) {
             case FAILED -> down(at, "failed");
             case SHUTDOWN -> down(at, "shut down");
         };
+    }
+
+    /** True when this is DEGRADED and its only reason is {@link #livePaused}: a roll-up skips such a part. */
+    public boolean livePausedOnly() {
+        return state == State.DEGRADED && reasons.size() == 1
+                && (reasons.get(0).equals(LIVE_PAUSED) || reasons.get(0).startsWith(LIVE_PAUSED + ": "));
+    }
+
+    /**
+     * This health with a part it depends on folded in (a pack and its connectors and engines, the host and its parts): the worse state,
+     * and the part's reasons after this one's, {@code prefix} and a colon before each. A part that is UP, or whose only reason is
+     * {@link #livePaused}, changes nothing. A SUSPENDED part counts as DEGRADED: a suspension is an administrator's act on that part, so
+     * whatever depends on it is impaired, never suspended itself. The time stays this one's.
+     */
+    public Health with(Health part, String prefix) {
+        if (part.state == State.UP || part.livePausedOnly()) {
+            return this;
+        }
+        List<String> r = new ArrayList<>(reasons);
+        part.reasons.forEach(x -> r.add(prefix == null || prefix.isBlank() ? x : prefix + ": " + x));
+        State counted = part.state == State.SUSPENDED ? State.DEGRADED : part.state;
+        return new Health(state.worst(counted), r, checkedAt);
     }
 
     /** True when {@code state} is a verdict that may accompany {@code lifecycle} (the table of {@link State}). */

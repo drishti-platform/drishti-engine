@@ -42,6 +42,7 @@ public final class Descriptors {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,63}");
     private static final Pattern VERSION = Pattern.compile("\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?");
     private static final Pattern BUILT = Pattern.compile("\\d+\\.\\d+");
+    private static final Pattern API = Pattern.compile("\\d+\\.\\d+(\\.\\d+)?");
     private static final Pattern CONTRACT = Pattern.compile("[a-z][a-z0-9-]*/[a-z][a-z0-9-]*@\\d+");
     private static final Pattern EXACT = Pattern.compile("bits|text|relative:[0-9.eE-]+");
     private static final Pattern LATENCY = Pattern.compile("(\\d+)(ms|s)");
@@ -98,6 +99,11 @@ public final class Descriptors {
             if (o.needsAny().size() == 1) {
                 out.add("outputs." + name + ".needs-any names one input: it belongs in needs");
             }
+            o.optional().stream().filter(p -> !d.inputs().containsKey(p)).forEach(p -> out.add("outputs." + name + ".optional names " + p + ", which inputs does not declare"));
+            o.optional().stream().filter(p -> d.inputs().containsKey(p) && d.inputs().get(p).required())
+                    .forEach(p -> out.add("outputs." + name + ".optional names " + p + ", which is required: it belongs in needs"));
+            o.optional().stream().filter(p -> o.needs().contains(p) || o.needsAny().contains(p))
+                    .forEach(p -> out.add("outputs." + name + ".optional names " + p + ", which its needs (or needs-any) also names"));
             Set<String> cols = new LinkedHashSet<>();
             for (Descriptor.Column c : o.columns()) {
                 if (!cols.add(c.name())) {
@@ -313,7 +319,7 @@ public final class Descriptors {
             }
             return new Descriptor(1, id, version, text("title", m.get("title")), text("about", m.get("about")),
                     new Descriptor.Publisher(text("publisher.id", pub.get("id")), text("publisher.name", pub.get("name"))), name("product", m.get("product")),
-                    match("api", text("api", m.get("api")), BUILT, "major.minor such as \"1.0\" (quoted)"), Collections.unmodifiableMap(platform), worker, codes, licence,
+                    match("api", text("api", m.get("api")), API, "major.minor such as \"1.0\", or major.minor.patch such as \"0.1.1\" (quoted)"), Collections.unmodifiableMap(platform), worker, codes, licence,
                     List.copyOf(dims), Collections.unmodifiableMap(inputs), options, params, Collections.unmodifiableMap(outputs),
                     Collections.unmodifiableSet(caps), partition, Collections.unmodifiableMap(uses), limits, Collections.unmodifiableMap(aliases),
                     Collections.unmodifiableMap(m));
@@ -360,7 +366,7 @@ public final class Descriptors {
 
         private Descriptor.Output output(String w, Object v) {
             Map<String, Object> o = map(w, v);
-            keys(w, o, Set.of("title", "about", "shape", "params", "needs", "needs-any", "key", "order", "axis", "columns", "paged", "stochastic", "contract"),
+            keys(w, o, Set.of("title", "about", "shape", "params", "needs", "needs-any", "key", "order", "axis", "columns", "paged", "stochastic", "contract", "optional"),
                     "title", "about", "columns");
             String shape = o.get("shape") == null ? "table" : text(w + ".shape", o.get("shape"));
             if (!Set.of("table", "row", "series").contains(shape)) {
@@ -392,7 +398,8 @@ public final class Descriptors {
                     names(w + ".params", o.get("params")), names(w + ".needs", o.get("needs")), texts(w + ".key", o.get("key")),
                     texts(w + ".order", o.get("order")), optText(w + ".axis", o.get("axis")), List.copyOf(cols),
                     flag(w + ".paged", o.get("paged"), false), flag(w + ".stochastic", o.get("stochastic"), false),
-                    o.get("contract") == null ? null : contract(w + ".contract", o.get("contract")), names(w + ".needs-any", o.get("needs-any")));
+                    o.get("contract") == null ? null : contract(w + ".contract", o.get("contract")), names(w + ".needs-any", o.get("needs-any")),
+                    names(w + ".optional", o.get("optional")));
         }
 
         private Map<String, Descriptor.Typed> typedMap(String w, Object v) {

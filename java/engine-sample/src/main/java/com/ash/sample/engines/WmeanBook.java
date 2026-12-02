@@ -15,6 +15,7 @@
  */
 package com.ash.sample.engines;
 
+import com.ash.engine.Cell;
 import com.ash.engine.Filter;
 import com.ash.engine.Table;
 import com.ash.tools.xlsx.Sheet;
@@ -73,7 +74,8 @@ final class WmeanBook {
                         .formula(3, "SUMIFS(" + vw + "," + grp + "," + a + "," + wgt + ",\">=\"&$B$1)/C" + r, answer.numbers("MEAN")[i], "decimal");
             }
             if (answer != null && answer.rows() > 0) {
-                wb.name("OUT_MEAN_BY_GROUP_MEAN", main.name(), "$D$4");
+                wb.name(Cell.keyName("mean-by-group", "GROUP"), main.name(), "$A$4");
+                wb.name(Cell.outName("mean-by-group", "MEAN"), main.name(), "$D$4");
             }
         }
     }

@@ -39,6 +39,25 @@ class EngineJarTest {
     }
 
     @Test
+    void aClassThatCanEndTheProcessIsRefusedAtDiscoveryInWords(@TempDir Path dir) throws Exception {
+        Path src = Files.writeString(dir.resolve("Quitter.java"), "public class Quitter { void a() { System.exit(1); } void b() { Runtime.getRuntime().halt(2); } }");
+        Path classes = Files.createDirectories(dir.resolve("classes"));
+        assertThat(javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.toString(), src.toString())).isZero();
+        Path f = dir.resolve("quitter.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(f))) {
+            out.putNextEntry(new JarEntry("Quitter.class"));
+            out.write(Files.readAllBytes(classes.resolve("Quitter.class")));
+            out.closeEntry();
+        }
+        try (EngineJar j = EngineJar.open(f, getClass().getClassLoader(), Provided.of("1.1", null, null))) {
+            assertThat(j.problems()).anySatisfy(p -> {
+                assertThat(p.code()).isEqualTo("ENG-1018");
+                assertThat(p.words()).contains("Quitter").contains("System.exit");
+            });
+        }
+    }
+
+    @Test
     void aDescriptorWithoutARegisteredClassAndABundledPlatformClassAreFindings(@TempDir Path dir) throws Exception {
         Path f = dir.resolve("half.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(f))) {
@@ -100,6 +119,22 @@ class EngineJarTest {
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> l.loadClass("org.bytedeco.javacpp.Loader"))
                     .isInstanceOf(ClassNotFoundException.class).hasMessageContaining("host: org.bytedeco.javacpp.Loader");
         }
+    }
+
+    @Test
+    void anEngineNeedingApiZeroPointOnePointOneIsRefusedByAnOlderHostInWords() {
+        com.ash.engine.Descriptor newer = com.ash.engine.Descriptors.parse(DESCRIPTOR.replace("api: \"0.1\"", "api: \"0.1.1\""));
+        java.util.List<Problem> old = EngineJar.compatibility("calc-1.0.0.jar", newer, new Provided("0.1", null, null, null));
+        assertThat(old).hasSize(1);
+        assertThat(old.get(0).code()).isEqualTo("ENG-1002");
+        assertThat(old.get(0).words()).isEqualTo("calc 1.0.0 (calc-1.0.0.jar) was built for engine API 0.1.1; this host provides 0.1. Install a host "
+                + "release that provides 0.1.1 or later, or the engine build for 0.1. Nothing else is affected.");
+        assertThat(EngineJar.compatibility("calc-1.0.0.jar", newer, Provided.of(null, null, null))).isEmpty();
+        com.ash.engine.Descriptor older = com.ash.engine.Descriptors.parse(DESCRIPTOR);
+        assertThat(EngineJar.compatibility("calc-1.0.0.jar", older, Provided.of(null, null, null))).isEmpty();      // "0.1" keeps loading
+        com.ash.engine.Descriptor later = com.ash.engine.Descriptors.parse(DESCRIPTOR.replace("api: \"0.1\"", "api: \"0.2\""));
+        assertThat(EngineJar.compatibility("calc-1.0.0.jar", later, Provided.of(null, null, null)).get(0).words())
+                .contains("built for engine API 0.2; this host provides 0.1.1.");
     }
 
     static final String DESCRIPTOR = """

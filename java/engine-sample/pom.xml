@@ -19,7 +19,7 @@
   <parent>
     <groupId>com.ash.engine</groupId>
     <artifactId>engine-parent</artifactId>
-    <version>0.1.0</version>
+    <version>0.1.1</version>
   </parent>
   <artifactId>engine-sample</artifactId>
   <name>Drishti Engine: engine-sample (the example engines, delivered as one JAR)</name>
@@ -27,7 +27,7 @@
   <properties>
     <automatic.module.name>com.ash.sample.engines</automatic.module.name>
     <!-- the engine API this JAR is compiled against: the manifest says it, the descriptors' api must equal it (the kit checks) -->
-    <engine.api.built>0.1</engine.api.built>
+    <engine.api.built>0.1.1</engine.api.built>
   </properties>
   <dependencies>
     <!-- provided: the host's, shared and parent-first; never inside the engine JAR -->
