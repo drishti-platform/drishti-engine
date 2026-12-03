@@ -28,6 +28,7 @@ class public abstract interface com.ash.engine.Partitioned
 class public abstract interface com.ash.engine.Session implements java.lang.AutoCloseable
 class public abstract interface com.ash.engine.Supplier
 class public abstract interface com.ash.engine.Table
+class public abstract interface com.ash.engine.TableFiles
 class public abstract interface com.ash.engine.VectorSink
 class public abstract interface com.ash.engine.Worker implements java.lang.AutoCloseable
 class public abstract interface com.ash.engine.Workers
@@ -39,6 +40,7 @@ class public abstract static interface com.ash.engine.Kept$ImageBuilder
 class public abstract static interface com.ash.engine.MemoryBudget$Reservation implements java.lang.AutoCloseable
 class public abstract static interface com.ash.engine.RowSet$RunConsumer
 class public abstract static interface com.ash.engine.Tables$Builder
+class public abstract static interface com.ash.engine.Worker$Progress
 class public final class com.ash.engine.Answers
 class public final class com.ash.engine.Descriptors
 class public final class com.ash.engine.EngineApi
@@ -100,6 +102,7 @@ class public static final record com.ash.engine.Filter$Not implements com.ash.en
 class public static final record com.ash.engine.Filter$Or implements com.ash.engine.Filter
 class public static final record com.ash.engine.Filter$Range implements com.ash.engine.Filter
 class public static final record com.ash.engine.Request$Hash
+class public static final record com.ash.engine.TableFiles$Written
 class public static final record com.ash.engine.Worker$Status
 com.ash.engine.Aggregate :: public com.ash.engine.Aggregate$Fn com.ash.engine.Aggregate.fn()
 com.ash.engine.Aggregate :: public com.ash.engine.Aggregate(java.lang.String,com.ash.engine.Aggregate$Fn,java.lang.String,java.lang.String)
@@ -395,6 +398,7 @@ com.ash.engine.EngineContext :: public abstract java.util.Optional<com.ash.engin
 com.ash.engine.EngineContext :: public abstract java.util.Optional<com.ash.engine.Supplier> com.ash.engine.EngineContext.supplier(java.lang.String)
 com.ash.engine.EngineContext :: public abstract java.util.concurrent.ExecutorService com.ash.engine.EngineContext.executor()
 com.ash.engine.EngineContext :: public default com.ash.engine.Kept com.ash.engine.EngineContext.kept()
+com.ash.engine.EngineContext :: public default com.ash.engine.TableFiles com.ash.engine.EngineContext.tableFiles()
 com.ash.engine.EngineContext :: public default com.ash.engine.Workers com.ash.engine.EngineContext.workers()
 com.ash.engine.EngineException :: public boolean com.ash.engine.EngineException.retry()
 com.ash.engine.EngineException :: public com.ash.engine.EngineException$Kind com.ash.engine.EngineException.kind()
@@ -764,6 +768,15 @@ com.ash.engine.Table :: public abstract long[] com.ash.engine.Table.integers(jav
 com.ash.engine.Table :: public default boolean com.ash.engine.Table.inPlace()
 com.ash.engine.Table :: public default com.ash.engine.Columns com.ash.engine.Table.columns()
 com.ash.engine.Table :: public default java.lang.Object com.ash.engine.Table.value(java.lang.String,int)
+com.ash.engine.TableFiles :: public abstract com.ash.engine.Table com.ash.engine.TableFiles.read(java.nio.file.Path,com.ash.engine.TableSchema,long,com.ash.engine.Control) throws com.ash.engine.EngineException
+com.ash.engine.TableFiles :: public abstract com.ash.engine.TableFiles$Written com.ash.engine.TableFiles.write(com.ash.engine.InputTable,java.util.List<com.ash.engine.ColumnSchema>,java.nio.file.Path,long,com.ash.engine.Control) throws com.ash.engine.EngineException
+com.ash.engine.TableFiles :: public static final com.ash.engine.TableFiles com.ash.engine.TableFiles.NONE
+com.ash.engine.TableFiles$Written :: public com.ash.engine.TableFiles$Written(long,long)
+com.ash.engine.TableFiles$Written :: public final boolean com.ash.engine.TableFiles$Written.equals(java.lang.Object)
+com.ash.engine.TableFiles$Written :: public final int com.ash.engine.TableFiles$Written.hashCode()
+com.ash.engine.TableFiles$Written :: public final java.lang.String com.ash.engine.TableFiles$Written.toString()
+com.ash.engine.TableFiles$Written :: public long com.ash.engine.TableFiles$Written.bytes()
+com.ash.engine.TableFiles$Written :: public long com.ash.engine.TableFiles$Written.rows()
 com.ash.engine.TableSchema :: public com.ash.engine.ColumnSchema com.ash.engine.TableSchema.column(java.lang.String)
 com.ash.engine.TableSchema :: public com.ash.engine.TableSchema(java.lang.String,java.util.List<com.ash.engine.ColumnSchema>,java.util.List<java.lang.String>,java.util.List<java.lang.String>)
 com.ash.engine.TableSchema :: public final boolean com.ash.engine.TableSchema.equals(java.lang.Object)
@@ -809,6 +822,8 @@ com.ash.engine.Worker :: public abstract void com.ash.engine.Worker.cancel(java.
 com.ash.engine.Worker :: public abstract void com.ash.engine.Worker.close()
 com.ash.engine.Worker :: public abstract void com.ash.engine.Worker.kill(java.lang.String)
 com.ash.engine.Worker :: public default byte[] com.ash.engine.Worker.call(java.lang.String,byte[],com.ash.engine.RequestClass,com.ash.engine.Control) throws com.ash.engine.EngineException
+com.ash.engine.Worker :: public default byte[] com.ash.engine.Worker.call(java.lang.String,java.lang.String,byte[],com.ash.engine.RequestClass,com.ash.engine.Control,com.ash.engine.Worker$Progress) throws com.ash.engine.EngineException
+com.ash.engine.Worker$Progress :: public abstract void com.ash.engine.Worker$Progress.frame(java.lang.String,byte[])
 com.ash.engine.Worker$Status :: public boolean com.ash.engine.Worker$Status.failed()
 com.ash.engine.Worker$Status :: public com.ash.engine.Worker$Status(java.lang.String,java.lang.String,int,int,int,long,java.lang.Integer,long)
 com.ash.engine.Worker$Status :: public final boolean com.ash.engine.Worker$Status.equals(java.lang.Object)

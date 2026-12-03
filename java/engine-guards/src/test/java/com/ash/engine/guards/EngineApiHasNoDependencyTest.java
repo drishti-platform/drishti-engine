@@ -53,9 +53,34 @@ class EngineApiHasNoDependencyTest {
         assertEquals(List.of("engine-api"), deps);
     }
 
+    /** Arrow is the host's (API 0.1.3): only engine-host-arrow names it; an engine reaches table files through EngineContext.tableFiles(). */
+    @Test
+    void noModuleButTheArrowHostNamesArrow() {
+        for (String m : List.of("engine-api", "engine-host", "engine-inputs-files", "engine-sample")) {
+            assertEquals(List.of(), importsOf(m, "org.apache.arrow."), m + " imports Arrow");
+            String pom = Repo.read(Repo.JAVA.resolve(m + "/pom.xml")).replaceAll("(?s)<!--.*?-->", "");
+            assertTrue(!pom.contains("org.apache.arrow"), m + "/pom.xml names Arrow");
+        }
+        assertEquals(List.of(), imports("engine-host-arrow", "java.", "com.ash.engine.", "org.apache.arrow."));
+    }
+
     @Test
     void theFileInputsImportTheJdkAndTheApiOnly() {
         assertEquals(List.of(), imports("engine-inputs-files", "java.", "com.ash.engine."));
+    }
+
+    private static List<String> importsOf(String module, String prefix) {
+        List<String> out = new ArrayList<>();
+        Pattern imp = Pattern.compile("(?m)^import (static )?([\\w.]+)");
+        for (var p : Repo.files(Repo.JAVA.resolve(module).resolve("src"), ".java")) {
+            Matcher m = imp.matcher(Repo.read(p));
+            while (m.find()) {
+                if (m.group(2).startsWith(prefix)) {
+                    out.add(Repo.rel(p) + ": " + m.group(2));
+                }
+            }
+        }
+        return out;
     }
 
     private static List<String> imports(String module, String... allowed) {

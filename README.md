@@ -5,10 +5,10 @@ summary: >-
   The engine contract of the Drishti family: a small JDK-only API an engine implements, a kit (TCK) that proves an engine keeps it with
   a JDK and nothing else, and the delivery a host shares (one loader per engine JAR, discovery, the compatibility rule in words).
   An engine is a pure, deterministic, explained function from contract tables to tables, built and certified without any host.
-status: 0.1.2.1, milestone E0/E1 of combined i8; engine-api 0.x until three engines pass (EN-27)
+status: 0.1.3, milestone E0/E1 of combined i8; engine-api 0.x until three engines pass (EN-27)
 coordinates: {groupId: com.ash.engine, package: com.ash.engine (API), com.ash.engine.host, com.ash.engine.tck, bom: com.ash.engine:engine-bom}
 java: 21
-modules: [engine-api, engine-host, engine-inputs-files, engine-tck, engine-cli, engine-sample, engine-guards, engine-bom]
+modules: [engine-api, engine-host, engine-host-arrow, engine-inputs-files, engine-tck, engine-cli, engine-sample, engine-guards, engine-bom]
 depends-on: [engine-api the JDK only; engine-host engine-api; engine-tck drishti-tools 1.1.0 (tools-xlsx), Rachana 1.3.0 (rachana-core at level 1.2, the EL oracle), Apache POI (the spreadsheet oracle)]
 commands: {build: "cd java && ./mvnw clean verify", kit: "java -jar engine-tck-<v>-cli.jar tck run --engine <jar> --cases <dir> --out <dir>"}
 consumers: [Drishti (the host, from H2), Drishti Risk (engine #1), drishti-engines (first-party engines, from M2)]
@@ -35,18 +35,19 @@ Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)
 |---|---|---|---|
 | `engine-api` | `com.ash.engine`, `com.ash.engine.text` | `Engine` and `Session` (two interfaces, eight methods); the capabilities `Explaining`, `Incremental`, `Partitioned`, `Assembling`; what a host provides: `EngineContext` (with `peer` and `stamp`), `Inputs` (open tables, the grouped scan), `InputTable`, `Batch` (column arrays by reference), `VectorSink`, `Control` (with `interim`), `MemoryBudget`, `Supplier`; values (`Request`, `Visibility`, `Filter`, `Answer`, `Missing`, `Stamp`, `Explanation`, `Step`, `Changes`, `Shard`, `Partial`); `Table` and `Tables`; `EngineException` with `ENG-` codes; the descriptor model and its strict reader (`Descriptor`, `Descriptors`, `StrictYaml`, `Canonical`) | the JDK only |
 | `engine-host` | `com.ash.engine.host` | what every host shares: `EngineJarLoader` (one loader per JAR, platform packages parent-first, everything else child-only), `EngineJar` (registrations matched to descriptors, built-against checks), `EngineLib` (a lib folder read at start: `running`, `off`, `not configured`, `not installed`, `blocked`, each with its words), `Versions` and `Provided` (the one compatibility rule), `Params` (normalisation, `ENG-3001` to `ENG-3003`), `Budget`, `HostControl`, `HostContext`, `Stamping`; the host runtime's generic parts: `EngineFile` (the engine file of section 9, read strictly and held against the descriptor), `StartChecks` (section 9.4: pin, trust, certificate, isolation), `Certificate`, `EngineInstance` (the lifecycle), `Sessions` (one per key, hot, least recently used, stale), `Admission` (`ENG-5001`), `AnswerCache` (by stamp), `Coalescer` (quiet, max-wait), `EngineTemplate` | `engine-api` |
+| `engine-host-arrow` | `com.ash.engine.host.arrow` | the host's table files (`TableFiles`, engine API 0.1.3): `ArrowTableFiles`, a thin wrapper over the official Arrow Java IPC writer and reader (Arrow 19.0.0); one child allocator a call under one capped parent, the limit held on the instance's budget; reads land in the answer image format as in-place tables. Host side only: an engine never links Arrow | `engine-api`, `engine-host`, Arrow |
 | `engine-inputs-files` | `com.ash.engine.inputs` | inputs with no host, for tests, the kit and the command line (never inside a host): `RowInputs` (rows in memory delivered as a host would: batch size, order, the viewer's rows, grouped scans through a given evaluator, reused and poisoned arrays) and `JsonlFiles` (a folder of `<input>.jsonl[.gz]`, with a column map) | `engine-api` |
 | `engine-tck` | `com.ash.engine.tck` | the kit: case files (`Cases`), the kit's host and in-memory inputs, the delivery group and static scan (`Delivery`, `ClassFiles`), the descriptor, contracts and lifecycle groups (`Checks`), the sixteen laws (`Laws`), explanations recomputed by Rachana's evaluator and workbooks recalculated by Apache POI (`ExplainCheck`), the gates (`Gates`), the run and its files (`KitRun`: `results.jsonl`, `report.md`, the certificate), the benchmark run (`Bench`), the command (`Main`), and the JUnit harness (`EngineHarness`). Also built as `engine-tck-<v>-cli.jar`, runnable with a JDK only | `engine-host`, drishti-tools, Rachana core, Apache POI |
 | `engine-cli` | `com.ash.engine.cli` | `engine run`: any engine JAR over a folder of JSONL files with no host; tables as JSONL, the answer and its stamp, an explanation and the workbook out. Also built as `engine-cli-<v>-cli.jar` | `engine-host`, `engine-inputs-files`, `tools-xlsx` |
 | `engine-sample` | `com.ash.sample.engines` | one JAR, two example engines built the way any engine is: `wmean` (the specification's worked example: explain, workbook, incremental, partition, what-if, progressive) and `group-totals` (read as the caller, grouped at the source, `force-fixed-order`); its kit cases under `tck/cases`; its kit and the drop-in tests run on the packaged JAR in this build | `engine-api`, `tools-xlsx` (both provided) |
 | `engine-guards` | | the repository's rules, as tests (below); not published | |
-| `engine-bom` | | the versions of every module: 0.1.2.1, except `engine-api` (0.1.2, the engine API version) | |
+| `engine-bom` | | the versions of every module, `engine-api` included: 0.1.3 (the engine API version is the artefact version) and Arrow 19.0.0 for the host side | |
 
 ## The kit
 
 ```text
-java -jar engine-tck-0.1.2.1-cli.jar tck run   --engine engine-sample-0.1.2.1.jar --cases engine-sample/tck/cases --out target/kit
-java -jar engine-tck-0.1.2.1-cli.jar tck bench --engine engine-sample-0.1.2.1.jar --cases engine-sample/tck/cases --out target/bench.jsonl
+java -jar engine-tck-0.1.3-cli.jar tck run   --engine engine-sample-0.1.3.jar --cases engine-sample/tck/cases --out target/kit
+java -jar engine-tck-0.1.3-cli.jar tck bench --engine engine-sample-0.1.3.jar --cases engine-sample/tck/cases --out target/bench.jsonl
 ```
 
 It needs a JDK 21 and nothing else: no host, no network, no Drishti artifact. It opens the JAR through the same `EngineJarLoader` a host

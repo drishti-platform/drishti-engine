@@ -258,4 +258,27 @@ class AskPoolTest {
         }
         assertThat(ok.getAsBoolean()).isTrue();
     }
+
+    @Test
+    void aCallerThatLeftBeforeTheAskThreadStartedLeavesNothingRunningUnwatched() throws Exception {
+        EngineInstance i = running("early", pool("early", 2));
+        CountDownLatch hold = new CountDownLatch(1);
+        AtomicInteger started = new AtomicInteger();
+        AtomicInteger ended = new AtomicInteger();
+        i.beforeStart = () -> {
+            try {
+                hold.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        assertThatThrownBy(() -> i.request(() -> {
+            started.incrementAndGet();
+            return "late";
+        }, in(-1000), ended::incrementAndGet, late -> { })).isInstanceOfSatisfying(EngineException.class, e -> assertThat(e.code()).isEqualTo("ENG-5011"));
+        hold.countDown();                                           // the thread starts only now, after the caller left
+        await(() -> ended.get() == 1);
+        await(() -> i.inFlight() == 0);
+        assertThat(started.get()).as("nothing is owed to a caller that left before the start").isZero();
+    }
 }

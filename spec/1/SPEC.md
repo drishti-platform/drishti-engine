@@ -536,6 +536,9 @@ public interface Workers {                      // EngineContext.workers(): the 
 public interface Worker extends AutoCloseable { // a supervised set of 0..max processes of one spec; thread-safe
     byte[] call(String requestId, String op, byte[] body, RequestClass c, Control control) throws EngineException;
     default byte[] call(String op, byte[] body, RequestClass c, Control control) throws EngineException { ... }
+    default byte[] call(String requestId, String op, byte[] body, RequestClass c, Control control, Progress progress)   // API 0.1.3
+            throws EngineException { return call(requestId, op, body, c, control); }
+    @FunctionalInterface interface Progress { void frame(String words, byte[] body); }
     void cancel(String requestId);  void kill(String why);  Status status();  @Override void close();
     record Status(String state, String words, int processes, int busy, int waiting, long exits, Integer lastExit, long calls) {}
 }
@@ -561,6 +564,50 @@ public record WorkerSpec(String name, Kind kind /* PYTHON, JAVA */, String entry
    (`ENG-7004` for a sandbox, `ENG-7001` for an interpreter it lacks or refuses).
 5. A host without the seam gives `Workers.NONE`: an engine that needs a worker refuses `init` in words and is off on that host; the
    host's start goes on. The kit's law `workers` proves it. An engine that calls `workers()` declares `api: "0.1.1"`.
+6. (API 0.1.3) The worker's PROGRESS frames reach the engine: `call(..., Progress)` hands the latest frame not yet delivered (its words
+   and body) to the callback, on the calling engine thread, while the call waits; an older frame not yet delivered is replaced, so a
+   chatty worker grows nothing. A host without the relay answers the call as the shorter form does and never calls the callback; a
+   callback that throws never harms the call. An engine that uses it declares `api: "0.1.3"`.
+
+### 5.5 `TableFiles` (engine API 0.1.3)
+
+```java
+public interface TableFiles {                   // EngineContext.tableFiles(): the host's table files; the engine links no Arrow class
+    Written write(InputTable table, List<ColumnSchema> columns, Path file, long maxRows, Control control) throws EngineException;
+    Table read(Path file, TableSchema schema, long maxRows, Control control) throws EngineException;
+    record Written(long rows, long bytes) {}
+    TableFiles NONE = ...;                      // every call is ENG-7006 "this host writes no table files"
+}
+// EngineContext
+default TableFiles tableFiles() { return TableFiles.NONE; }
+```
+
+A table as one file, how an engine hands columns to its worker processes and takes columns back. The host writes and reads the file with
+the official Arrow Java library and its own memory; Arrow is the host's, never an engine's (an engine that links an Arrow class fails
+the kit's `links closed`, and one that bundles it fails the scan).
+
+1. **Format.** Arrow IPC *stream* format, little-endian, uncompressed, one record batch of at most 65,536 rows. TEXT is utf8, INTEGER
+   int64, NUMBER float64, FLAG bool; every field nullable. A LIST column is refused in words in 0.1.3.
+2. **Where.** `file` MUST lie under `workDir()`, the only place an engine may write; anything else is `ENG-7010`. The file is the
+   engine's to delete (the request's scratch folder holds it).
+3. **Write.** The rows are the table's in scan order, what the session may see (row rules and masks are already applied). `control.check()`
+   runs per batch. More rows than `maxRows` is `ENG-7008` (refused before reading when `table.rows()` is known, else when the count passes
+   it) and the partial file is removed.
+4. **Read.** The file is untrusted (a worker wrote it). Fields are matched to `schema` by name; narrower signed integers, unsigned
+   integers up to 32 bits and float32 are widened, dictionary-coded utf8 is decoded; a compressed body, a missing column, another type, a
+   truncated file or one that is not Arrow is `ENG-7009`, never a `RuntimeException`; more rows than `maxRows` is `ENG-7008`. The result
+   is a `Table` that says `inPlace()`: its cells are the host's memory, written to a host image file and read in place (13 rule 6, 18 rule 9).
+5. **Memory.** Each call takes a child allocator of the host's one capped parent, named `engine-<instance id>-tablefile` and limited to
+   `max(16 MB, 65,536 x columns x 64)`, and holds a reservation of that size on the budget the host names for table files for the length of the call (`ENG-5002`
+   when it cannot be given; the engine stays usable). The bytes are Arrow's direct memory, outside the heap: a host whose instance budgets are
+   heap gives a budget of its direct memory, not the heap slice. A record batch (read) or a row (write) that needs more than the call's
+   limit is `ENG-7008` (LIMIT) in words, never `ENG-7007`; a write that hits the limit first writes smaller batches (the format allows fewer
+   than 65,536 rows). The engine reserves nothing for the frame. A parent over its cap is `ENG-7007`
+   (UNAVAILABLE, `retry-after-seconds`), never a larger limit. A call leaves nothing allocated and its reservation returned.
+6. A host without table files gives `TableFiles.NONE`: an engine that needs them refuses `init` in words and is off on that host. The
+   kit's check `table files` (lifecycle group; for an engine whose descriptor says `api` 0.1.3 or later) boots it once on a context
+   whose `tableFiles()` is `NONE`: it starts or refuses with an `EngineException`, never a `LinkageError` or other runtime exception.
+   An engine that calls `tableFiles()` declares `api: "0.1.3"`.
 
 ## 6. The descriptor
 
@@ -1331,6 +1378,11 @@ public final class EngineException extends Exception {
 | `ENG-7002` | FAILED | the process and the host disagree on the wire version |
 | `ENG-7004` | UNAVAILABLE | the sandbox or mode a worker asks for is not offered on this node (the strict sandbox is Linux only; fork is not offered on Windows): that worker is off in words, others run on |
 | `ENG-7005` | UNAVAILABLE | the host has no worker seam (`Workers.NONE`): it starts no worker processes (5.4 rule 5) |
+| `ENG-7006` | UNAVAILABLE | the host writes no table files (`TableFiles.NONE`): the engine that needs them is off on this host (5.5 rule 6) |
+| `ENG-7007` | UNAVAILABLE | the host's one table-file memory parent is full: ask again (5.5 rule 5) |
+| `ENG-7008` | LIMIT | a table file holds, or a table has, more rows than the call allowed (5.5 rules 3 and 4), or one record batch or row needs more than the call's memory limit (5.5 rule 5) |
+| `ENG-7009` | FAILED | a table file cannot be read as the table asked: not an uncompressed Arrow stream, truncated, a column missing or of another type (5.5 rule 4) |
+| `ENG-7010` | FAILED | a table cannot be written as a table file (a list column, a duplicate column name, an unwritable file), or the file is not under the work folder (5.5 rule 2) |
 | `ENG-9000` | FAILED | the engine threw something else |
 
 ### 11.3 An engine's own codes
@@ -1928,7 +1980,8 @@ security boundary: an engine loaded in process runs with the host's rights (17.6
 
 1. A descriptor's `api` MUST name the `engine-api` whose API its JAR uses: `major.minor`, or below 1.0 `major.minor.patch` when
    the patch added what it uses (`"0.1.1"`: `EngineBase`, `Health`'s roll-up, `Columns`, `length` and the views of
-   `VectorViews`). An engine that uses nothing added after `"0.1"` may keep `"0.1"` and runs on a 0.1 and a 0.1.1 host; one that
+   `VectorViews`; `"0.1.2"`: `Table.inPlace()`, `Table.columns()`, `Columns.list`; `"0.1.3"`: `TableFiles`, `EngineContext.tableFiles()`,
+   `Worker.Progress`). An engine that uses nothing added after `"0.1"` may keep `"0.1"` and runs on a 0.1 and a 0.1.1 host; one that
    says `"0.1.1"` is blocked by a 0.1 host (rule 3) instead of failing on a missing class. `platform` MUST state `major.minor`
    for each of `tools`, `lake` and `rachana` whose classes the JAR references. [K]
 2. A host provides one version of each. For each, the JAR is compatible exactly when the majors are equal and the host's minor

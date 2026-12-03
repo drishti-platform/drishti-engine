@@ -104,6 +104,26 @@ class WorkersSeamTest {
         }
     }
 
+    /** API 0.1.3: the worker's PROGRESS frames reach the engine thread (latest wins); the shorter call form and a host-less caller see none. */
+    @Test
+    void progressFramesAreRelayedToTheCallingThread() throws Exception {
+        Worker w = start(echo("echo", 1, List.of(), Duration.ofSeconds(30)));
+        List<String> seen = new ArrayList<>();
+        Thread caller = Thread.currentThread();
+        byte[] r = w.call("p1", "progress", bytes("5"), RequestClass.INTERACTIVE, HostControl.open(), (words, body) -> {
+            assertThat(Thread.currentThread()).isSameAs(caller);
+            seen.add(words + "/" + text(body));
+        });
+        assertThat(text(r)).isEqualTo("5");
+        assertThat(seen).isNotEmpty().last().isEqualTo("step 5 of 5/5");
+        assertThat(seen).as("a frame is never delivered twice").doesNotHaveDuplicates();
+        assertThat(seen.size()).isLessThanOrEqualTo(5);
+        assertThat(text(w.call("p2", "progress", bytes("3"), RequestClass.INTERACTIVE, HostControl.open()))).isEqualTo("3");
+        assertThat(text(w.call("p3", "progress", bytes("3"), RequestClass.INTERACTIVE, HostControl.open(), (a, b) -> {
+            throw new IllegalStateException("a callback that throws never harms the call");
+        }))).isEqualTo("3");
+    }
+
     /** T-D7-1: a thousand calls at once, of every class, each answered with its own body (matched by call id), on at most max processes. */
     @Test
     void aThousandConcurrentCallsAnswerByCallId() throws Exception {

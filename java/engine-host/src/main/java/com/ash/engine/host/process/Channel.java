@@ -30,6 +30,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
@@ -62,6 +63,8 @@ final class Channel implements AutoCloseable {
     private final Process process;
     private final DataOutputStream out;
     private final Map<Long, CompletableFuture<Frames.Frame>> pending = new ConcurrentHashMap<>();
+    /** Per call that asked for them: the latest PROGRESS frame not yet taken. */
+    private final Map<Long, AtomicReference<Frames.Frame>> latest = new ConcurrentHashMap<>();
     private final CompletableFuture<Frames.Frame> ready = new CompletableFuture<>();
     private final CompletableFuture<Integer> ended = new CompletableFuture<>();
     private final ArrayDeque<String> tail = new ArrayDeque<>();
@@ -129,7 +132,15 @@ final class Channel implements AutoCloseable {
 
     /** Sends a call; the future completes with its RESULT or ERROR frame, or {@link Exited}. */
     CompletableFuture<Frames.Frame> call(long id, String op, byte[] body, long deadlineMillis) {
+        return call(id, op, body, deadlineMillis, false);
+    }
+
+    /** As above; with {@code progress} the call's PROGRESS frames are kept, the latest only ({@link #takeProgress}). */
+    CompletableFuture<Frames.Frame> call(long id, String op, byte[] body, long deadlineMillis, boolean progress) {
         CompletableFuture<Frames.Frame> f = new CompletableFuture<>();
+        if (progress) {
+            latest.put(id, new AtomicReference<>());
+        }
         lastUsed = System.nanoTime();
         served.incrementAndGet();
         pending.put(id, f);
@@ -151,7 +162,14 @@ final class Channel implements AutoCloseable {
     /** The call ended on the host's side (answered, cancelled, killed): its future is forgotten. */
     void done(long id) {
         pending.remove(id);
+        latest.remove(id);
         lastUsed = System.nanoTime();
+    }
+
+    /** The latest PROGRESS frame of call {@code id} not yet taken (null when none): older ones were replaced, so a chatty worker grows nothing. */
+    Frames.Frame takeProgress(long id) {
+        AtomicReference<Frames.Frame> r = latest.get(id);
+        return r == null ? null : r.getAndSet(null);
     }
 
     /** Asks the worker to stop call {@code id} (a fork child is killed; a warm call is interrupted). */
@@ -237,7 +255,13 @@ final class Channel implements AutoCloseable {
                             p.complete(f);
                         }
                     }
-                    default -> { }                                      // PROGRESS, STARTED: the call's own business; nothing waits on them here
+                    case Frames.PROGRESS -> {
+                        AtomicReference<Frames.Frame> r = latest.get(f.id());
+                        if (r != null) {
+                            r.set(f);                                   // latest wins: the engine thread takes it in its wait loop
+                        }
+                    }
+                    default -> { }                                      // STARTED: nothing waits on it here
                 }
             }
         } catch (IOException e) {

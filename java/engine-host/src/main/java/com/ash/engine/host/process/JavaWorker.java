@@ -45,6 +45,23 @@ public final class JavaWorker {
         byte[] handle(String op, byte[] body, long deadlineMillis) throws Exception;
     }
 
+    /** A handler that reports progress while it runs (the host relays the latest frame to the engine's {@code Worker.Progress}). */
+    @FunctionalInterface
+    public interface Reporting extends Handler {
+        byte[] handle(String op, byte[] body, long deadlineMillis, Reporter reporter) throws Exception;
+
+        @Override
+        default byte[] handle(String op, byte[] body, long deadlineMillis) throws Exception {
+            return handle(op, body, deadlineMillis, (words, b) -> { });
+        }
+    }
+
+    /** Sends one PROGRESS frame of the running call: the words, and a body (the fraction as text for the Python worker). */
+    @FunctionalInterface
+    public interface Reporter {
+        void progress(String words, byte[] body);
+    }
+
     private final DataOutputStream out;
     private volatile Thread running;
     private volatile long runningId = -1;
@@ -104,7 +121,9 @@ public final class JavaWorker {
         runningDeadline = f.deadline();
         running = Thread.ofPlatform().name("drishti-worker-call").start(() -> {
             try {
-                byte[] r = handler.handle(f.op(), f.body(), f.deadline());
+                byte[] r = handler instanceof Reporting rep
+                        ? rep.handle(f.op(), f.body(), f.deadline(), (words, b) -> send(Frames.PROGRESS, f.id(), words == null ? "" : words, b))
+                        : handler.handle(f.op(), f.body(), f.deadline());
                 send(Frames.RESULT, f.id(), "", r);
             } catch (EngineException e) {
                 send(Frames.ERROR, f.id(), e.code(), e.getMessage() == null ? null : e.getMessage().getBytes(StandardCharsets.UTF_8));

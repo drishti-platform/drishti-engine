@@ -152,6 +152,8 @@ public final class KitHost {
      * that has none. It makes no thread until an engine starts a worker.
      */
     private final Supervisor workers;
+    /** The one capped Arrow parent every instance's table files take their allocators from (made on first use). */
+    private final KitTableFiles.Parent tableParent = new KitTableFiles.Parent();
 
     public KitHost(Subject subject, Path workRoot, ElOracle el) {
         this.subject = subject;
@@ -229,6 +231,7 @@ public final class KitHost {
         String seat = d.id() + "-" + work.getFileName();                // each instance's workers apart: closing one stops only its own
         HostContext ctx = new HostContext(d, options, work, Clock.fixed(now, ZoneOffset.UTC), ex, budget, Map.of(), s -> Optional.empty(),
                 s -> bySnapshot.containsKey(s.text()) ? bySnapshot.get(s.text()).stamps() : new TreeMap<>(), workers.workersFor(seat, work));
+        ctx.tableFiles(new KitTableFiles(tableParent, budget, work, seat));
         Engine engine = within(subject::create);
         java.util.concurrent.atomic.AtomicInteger siblings = new java.util.concurrent.atomic.AtomicInteger();
         Opened o = new Opened(this, c, v, engine, ctx, ex, work, rows, snapshot, bySnapshot);
@@ -237,8 +240,10 @@ public final class KitHost {
             int n = siblings.incrementAndGet();
             String other = seat + "-" + n;
             o.extraSeats.add(other);
-            return new HostContext(d, options, work, Clock.fixed(now, ZoneOffset.UTC), ex, new Budget(v.budget()), Map.of(), s -> Optional.empty(),
-                    s -> bySnapshot.containsKey(s.text()) ? bySnapshot.get(s.text()).stamps() : new TreeMap<>(), workers.workersFor(other, work));
+            Budget sb = new Budget(v.budget());
+            return new HostContext(d, options, work, Clock.fixed(now, ZoneOffset.UTC), ex, sb, Map.of(), s -> Optional.empty(),
+                    s -> bySnapshot.containsKey(s.text()) ? bySnapshot.get(s.text()).stamps() : new TreeMap<>(), workers.workersFor(other, work))
+                    .tableFiles(new KitTableFiles(tableParent, sb, work, other));
         };
         if (v.images()) {                                               // the case's own folder: a second run finds the first's images
             String signature = v.perViewer() ? Cases.signature(v.visibility() != null ? v.visibility() : c.request().visibility()) : "all";

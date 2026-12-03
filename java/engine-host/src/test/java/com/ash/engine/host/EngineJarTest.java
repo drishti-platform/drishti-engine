@@ -134,7 +134,7 @@ class EngineJarTest {
         assertThat(EngineJar.compatibility("calc-1.0.0.jar", older, Provided.of(null, null, null))).isEmpty();      // "0.1" keeps loading
         com.ash.engine.Descriptor later = com.ash.engine.Descriptors.parse(DESCRIPTOR.replace("api: \"0.1\"", "api: \"0.2\""));
         assertThat(EngineJar.compatibility("calc-1.0.0.jar", later, Provided.of(null, null, null)).get(0).words())
-                .contains("built for engine API 0.2; this host provides 0.1.2.");
+                .contains("built for engine API 0.2; this host provides 0.1.3.");
     }
 
     static final String DESCRIPTOR = """

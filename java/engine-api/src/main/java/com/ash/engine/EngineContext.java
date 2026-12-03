@@ -74,4 +74,14 @@ public interface EngineContext {
     default Workers workers() {
         return Workers.NONE;
     }
+
+    /**
+     * The host's table files (specification 5.4, engine API 0.1.3): a table as one Arrow IPC stream file, written and read by the host
+     * with its own memory; how an engine hands columns to its worker processes and takes columns back, without linking an Arrow class. A
+     * host without them answers {@link TableFiles#NONE}, whose every call is {@code ENG-7006} in words. An engine that calls it declares
+     * {@code api: "0.1.3"}.
+     */
+    default TableFiles tableFiles() {
+        return TableFiles.NONE;
+    }
 }
