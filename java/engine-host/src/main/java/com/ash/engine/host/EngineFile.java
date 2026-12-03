@@ -134,16 +134,20 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
      * Limits the host enforces; 0 means the host's default. {@code startTimeoutSeconds}: the bound of each lifecycle call (create, init,
      * start; suspend, resume, shutdown) on the engine's own thread (review D2; 0: {@link #START_TIMEOUT_SECONDS}). {@code memoryShare}:
      * the engine's slice as a fraction of the heap, a floor with a loan from the engines pool (design section 4, owner O2; 0: none);
-     * with it {@code memoryMb} is a ceiling, alone it is the slice (an i9a site's file).
+     * with it {@code memoryMb} is a ceiling, alone it is the slice (an i9a site's file). {@code stuckRequests}: how many requests that did
+     * not stop at once quarantine the instance (min 1; {@link #STUCK_REQUESTS}).
      */
     public record Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent,
-            int openWaitSeconds, int startTimeoutSeconds, double memoryShare) {
+            int openWaitSeconds, int startTimeoutSeconds, double memoryShare, int stuckRequests) {
 
         /** The most an interactive request waits for a session that is opening before ENG-5025 "preparing" (7.2 rule 5). */
         public static final int OPEN_WAIT_SECONDS = 2;
 
         /** The bound of a lifecycle call when the file names none: one setting for create, init and start together. */
         public static final int START_TIMEOUT_SECONDS = 60;
+
+        /** Requests stuck at once (past deadline, cancel and interrupt) that quarantine the instance ({@code ENG-5026}) when the file names none. */
+        public static final int STUCK_REQUESTS = 2;
 
         public Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent) {
             this(memoryMb, threads, requestSeconds, diskGb, refusalTtlSeconds, concurrent, OPEN_WAIT_SECONDS);
@@ -157,6 +161,12 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
         public Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent,
                 int openWaitSeconds, int startTimeoutSeconds) {
             this(memoryMb, threads, requestSeconds, diskGb, refusalTtlSeconds, concurrent, openWaitSeconds, startTimeoutSeconds, 0);
+        }
+
+        public Limits(long memoryMb, int threads, int requestSeconds, int diskGb, int refusalTtlSeconds, Map<String, Integer> concurrent,
+                int openWaitSeconds, int startTimeoutSeconds, double memoryShare) {
+            this(memoryMb, threads, requestSeconds, diskGb, refusalTtlSeconds, concurrent, openWaitSeconds, startTimeoutSeconds, memoryShare,
+                    STUCK_REQUESTS);
         }
 
         /** The bound of each lifecycle call ({@code limits.start-timeout}). */
@@ -342,7 +352,7 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
         if (m.get("limits") != null) {
             Map<String, Object> l = map(id, "limits", m.get("limits"));
             keys(id, "limits", l, Set.of("memory-mb", "threads", "request-seconds", "concurrent", "disk-gb", "refusal-ttl-seconds",
-                    "open-wait-seconds", "start-timeout", "memory-share"));
+                    "open-wait-seconds", "start-timeout", "memory-share", "stuck-requests"));
             Map<String, Integer> conc = new TreeMap<>();
             if (l.get("concurrent") != null) {
                 for (Map.Entry<String, Object> e : map(id, "limits.concurrent", l.get("concurrent")).entrySet()) {
@@ -357,7 +367,8 @@ public record EngineFile(String id, boolean enabled, Map<String, Object> changed
                     (int) whole(id, "limits.refusal-ttl-seconds", l.getOrDefault("refusal-ttl-seconds", 0L), 0), Collections.unmodifiableMap(conc),
                     (int) whole(id, "limits.open-wait-seconds", l.getOrDefault("open-wait-seconds", (long) Limits.OPEN_WAIT_SECONDS), 0),
                     seconds(id, "limits.start-timeout", l.get("start-timeout"), Limits.START_TIMEOUT_SECONDS),
-                    share(id, "limits.memory-share", l.get("memory-share")));
+                    share(id, "limits.memory-share", l.get("memory-share")),
+                    (int) whole(id, "limits.stuck-requests", l.getOrDefault("stuck-requests", (long) Limits.STUCK_REQUESTS), 1));
         }
         return new EngineFile(id, enabled(id, m.get("enabled")), m.get("changed") == null ? Map.of() : map(id, "changed", m.get("changed")), pin, snap,
                 Collections.unmodifiableMap(inputs), m.get("options") == null ? Map.of() : map(id, "options", m.get("options")), List.copyOf(triggers),

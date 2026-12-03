@@ -519,6 +519,12 @@ public interface Control {
 
 An engine MUST call `check()` at least once per batch read and at least once per declared `cancel-latency` of work. [K]
 
+An interrupt is a cancellation: an engine MUST NOT swallow a thread interrupt, and MUST end a call whose thread is interrupted, as for a cancel,
+within the declared `cancel-latency`. [K] The host runs each request on a thread of the engine's own pool and leaves it at its deadline; it
+cancels the control, then interrupts the thread once (at the deadline plus the cancel latency). A request that is still running after that
+plus three times the cancel latency (at least 5 s) is *stuck*: the instance is DEGRADED ("a request did not stop"); `limits.stuck-requests`
+(default 2) stuck requests at once, or one stuck for 60 s, quarantine the instance (`ENG-5026`). (11.2)
+
 ### 5.4 `Workers` (engine API 0.1.1)
 
 ```java
@@ -1082,7 +1088,7 @@ Normative for Drishti; another host MAY use the same schema.
 | `outputs.<name>` | | `enabled`, `serve: [protocol, flight]`, `live: true`, `store: { lake, table, mode }`, `access` |
 | `uses.<port>` | | `{ engine, output }` |
 | `access` | yes | `opens: [..]`, `visibility: <host rule>`, `isolation`: `per-viewer` or `shared` (8.6 rule 7). Default: `shared` when a certificate beside the JAR lists the `filter-equivalence` and `interleaving` laws, else `per-viewer`; `shared` without that certificate refuses the start |
-| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5), `start-timeout` (seconds or a duration such as `2m`, default 60: the bound of each lifecycle call, 7.1 rule 9), `memory-share` (a fraction of the heap in (0, 1]: the engine's floor in the engines pool, 8.5 rule 6; with it `memory-mb` is a ceiling, alone `memory-mb` is the slice) |
+| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `stuck-requests` (default 2, min 1: requests stuck at once that quarantine the instance, 5.3), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5), `start-timeout` (seconds or a duration such as `2m`, default 60: the bound of each lifecycle call, 7.1 rule 9), `memory-share` (a fraction of the heap in (0, 1]: the engine's floor in the engines pool, 8.5 rule 6; with it `memory-mb` is a ceiling, alone `memory-mb` is the slice) |
 | `placement` | | `roles`, `nodes`, `shards: { count }` |
 
 ### 9.2 JSON Schema (the value of `drishti.engines.<id>`)
@@ -1133,7 +1139,7 @@ Normative for Drishti; another host MAY use the same schema.
       "isolation": { "enum": ["per-viewer", "shared"] } } },
     "limits": { "type": "object", "additionalProperties": false, "properties": {
       "memory-mb": { "type": "integer", "minimum": 0 }, "threads": { "type": "integer", "minimum": 0 },
-      "request-seconds": { "type": "integer", "minimum": 1 }, "disk-gb": { "type": "integer", "minimum": 0 },
+      "request-seconds": { "type": "integer", "minimum": 1 }, "stuck-requests": { "type": "integer", "minimum": 1 }, "disk-gb": { "type": "integer", "minimum": 0 },
       "refusal-ttl-seconds": { "type": "integer", "minimum": 0 }, "open-wait-seconds": { "type": "integer", "minimum": 0 },
       "start-timeout": { "oneOf": [ { "type": "integer", "minimum": 1 }, { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" } ] },
       "memory-share": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
@@ -1313,6 +1319,7 @@ public final class EngineException extends Exception {
 | `ENG-5023` | REFUSED | the engine is suspended (the words say "suspended" and why) |
 | `ENG-5024` | REFUSED | a view read after its lease ended: the version was unloaded while the answer was computed; ask again (18.2) |
 | `ENG-5025` | UNAVAILABLE | the snapshot is being prepared: its session is opening (7.2 rule 5); details `snapshot`, `since`, `stage`, `retry-after-seconds` |
+| `ENG-5026` | UNAVAILABLE | the instance is quarantined: requests that did not stop after cancel and interrupt (5.3); start it again |
 | `ENG-5027` | UNAVAILABLE | the instance is quarantined: an error of the virtual machine (out of memory) in one of its calls (7.3); start it again |
 | `ENG-5030` | UNAVAILABLE | the engine is not installed on this server |
 | `ENG-5031` | UNAVAILABLE | the engine is off (who, when, why) |
@@ -1487,6 +1494,9 @@ engine tck bench --engine <jar> [--id <engine id>] --cases <dir> --out <file> [-
    through the same stamp. It computes a request's canonical hash once and MAY carry it on the request (`Request.hash`, for the
    snapshot asked); `EngineContext.stamp` reuses a carried hash for that snapshot. The options' hash is computed once per instance.
    A host drops a snapshot's kept answers when its sessions close or go stale, and an engine's when its instance starts or shuts down.
+   A host MAY keep an answer's tables in memory it maps: such a table says `Table.inPlace()` (API 0.1.2), reads its cells in place, and its
+   array accessors copy the column, so a caller reads `Table.columns()` instead. A caller never releases such a table and holds it with no
+   lease; the host unmaps only when no table that reads the mapping is reachable (the answers outlive the sessions that built them).
 7. **The kit** has a major matching this specification's. Laws added in a minor are reported but do not fail an engine
    certified before them until the next major.
 
@@ -2013,6 +2023,13 @@ Normative. Where this section and an earlier one differ, this one wins and the e
    pinned (mapped, its file kept) until the session's leases end or the node exits. A view read after its lease ended
    refuses with `ENG-5024`, never crashes. An engine keeps nothing of an image beyond its session; a session's heap holds the skeleton
    it decodes from the image's byte parts only. [K: `image`, an answer equal whether its image was found or built]
+
+9. **Answer files** (API 0.1.2). A host that keeps an answer's tables in mapped memory writes them once to a file of its own, in the
+   image format of rule 8 (one whole mapping, each column's buffers laid out as Arrow does: validity bitmap, values, offsets and data,
+   a text column dictionary-coded when it repeats), in a folder beside the kept images that no other process and no later run reads: the
+   host empties it when it starts and when it closes. The file of an entry that leaves the answer cache is deleted at once; the mapping
+   lives on until the collector finds it unreachable, so an answer already handed to a caller reads to the end. A file is never rewritten
+   or truncated, and a name is not reused while its file exists.
 
 ## 19. The computation contract (draft 4; Drishti ENGINE_INTEGRATION_DESIGN section 18, EN-66 to EN-74, accepted 2026-11-22)
 

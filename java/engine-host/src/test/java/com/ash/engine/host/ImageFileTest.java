@@ -134,4 +134,73 @@ class ImageFileTest {
         assertThat(Files.exists(f)).isFalse();
         assertThat(Files.exists(f.resolveSibling("y.kept.part"))).isFalse();
     }
+
+    @Test
+    void aNonDurableWriteLeavesAReadableImage(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("n/x.ans");
+        ImageFile.write(f, Map.of("kind", "answer"), w -> w.bytes("p", ByteBuffer.wrap(new byte[] {1, 2, 3})), false);
+        ImageFile.Mapped m = ImageFile.open(f, KeptImages.Mapper.JDK, h -> true);
+        assertThat(m.bytes("p").remaining()).isEqualTo(3);
+    }
+
+    @Test
+    void openWholeMapsOneRegionAndPartsAreSlicesOfIt(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("w.ans");
+        byte[] a = new byte[100];
+        byte[] b = new byte[7];
+        new java.util.Random(3).nextBytes(a);
+        new java.util.Random(4).nextBytes(b);
+        ImageFile.write(f, Map.of("kind", "answer"), w -> {
+            w.bytes("a", ByteBuffer.wrap(a));
+            w.bytes("empty", ByteBuffer.allocate(0));
+            w.bytes("b", ByteBuffer.wrap(b));
+        }, false);
+        Counting count = new Counting();
+        ImageFile.Mapped m = ImageFile.openWhole(f, count, h -> "answer".equals(h.get("kind")));
+        assertThat(count.mapped.get()).isEqualTo(1);
+        ByteBuffer pa = m.bytes("a");
+        ByteBuffer pb = m.bytes("b");
+        byte[] ra = new byte[100];
+        byte[] rb = new byte[7];
+        pa.get(ra);
+        pb.get(rb);
+        assertThat(ra).isEqualTo(a);
+        assertThat(rb).isEqualTo(b);
+        assertThat(pa.isReadOnly()).isTrue();
+        assertThat(m.bytes("empty").remaining()).isZero();
+        assertThat(ImageFile.openWhole(f, count, h -> false)).isNull();
+        assertThat(count.mapped.get()).as("a refused header maps nothing").isEqualTo(1);
+    }
+
+    @Test
+    void aFileOfTwoGigabytesOrMoreIsRefusedWithWords(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("huge.ans");
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f.toFile(), "rw")) {
+            r.setLength(Integer.MAX_VALUE + 1L);                        // sparse
+        }
+        assertThatThrownBy(() -> ImageFile.openWhole(f, KeptImages.Mapper.JDK, h -> true)).isInstanceOf(java.io.IOException.class)
+                .hasMessageContaining("2 GB");
+    }
+
+    /** A part that ends inside the header is a part outside the data: refused by the kept images and the whole mappings alike. */
+    @Test
+    void aPartReachingIntoTheHeaderIsRefusedByBothOpeners(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("p.ans");
+        ImageFile.write(f, Map.of("kind", "answer"), w -> w.bytes("a", ByteBuffer.wrap(new byte[100])), false);
+        byte[] all = java.nio.file.Files.readAllBytes(f);
+        ByteBuffer head = ByteBuffer.wrap(all).order(ByteOrder.LITTLE_ENDIAN);
+        long at = head.getLong(8);
+        String text = new String(all, (int) at, all.length - (int) at, StandardCharsets.UTF_8);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(length\"?\\s*:\\s*)(\\d+)").matcher(text);
+        assertThat(m.find()).isTrue();
+        String patched = m.replaceFirst("$1" + (at - 64 + 4));            // ends 4 bytes into the header, still inside the file
+        byte[] hb = patched.getBytes(StandardCharsets.UTF_8);
+        ByteBuffer out = ByteBuffer.allocate((int) at + hb.length).order(ByteOrder.LITTLE_ENDIAN);
+        out.put(all, 0, (int) at).put(hb);
+        out.putLong(16, hb.length);
+        java.nio.file.Files.write(f, out.array());
+        assertThatThrownBy(() -> ImageFile.openWhole(f, KeptImages.Mapper.JDK, h -> true)).isInstanceOf(java.io.IOException.class);
+        assertThatThrownBy(() -> ImageFile.open(f, KeptImages.Mapper.JDK, h -> true, ImageFile.PIECE_BYTES))
+                .isInstanceOf(java.io.IOException.class);
+    }
 }

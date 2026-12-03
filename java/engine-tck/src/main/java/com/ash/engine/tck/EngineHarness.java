@@ -150,6 +150,11 @@ public final class EngineHarness {
             }
         }
 
+        /** A context for a second instance of the engine beside this one (its own worker seat). */
+        public com.ash.engine.EngineContext siblingContext() {
+            return opened.siblingContext();
+        }
+
         /** Bytes the session holds now. */
         public long memoryBytes() {
             return opened.session().memoryBytes();

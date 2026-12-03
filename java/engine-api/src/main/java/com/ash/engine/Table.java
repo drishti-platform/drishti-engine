@@ -25,7 +25,7 @@ public interface Table {
 
     int rows();
 
-    /** {@code string}, {@code decimal}, {@code date}, {@code timestamp}, {@code time}. */
+    /** {@code string}, {@code decimal}, {@code date}, {@code timestamp}, {@code time}. For a table read in place, the five array accessors copy the column: read {@link #columns()} instead. */
     String[] texts(String column);
 
     long[] integers(String column);
@@ -38,6 +38,22 @@ public interface Table {
     double[][] lists(String column);
 
     boolean isNull(String column, int row);
+
+    /**
+     * API 0.1.2: true when the host keeps this table's cells in memory it maps and reads them in place. The array accessors of such a
+     * table copy the column they are asked for; read {@link #columns()} instead.
+     */
+    default boolean inPlace() {
+        return false;
+    }
+
+    /**
+     * API 0.1.2: the table's columns as {@link Columns} (buffers and cell reads, no copy of a table that is read in place). The view is
+     * valid for as long as the table is reachable ({@link Columns#lease()} is {@link Lease#FOREVER}).
+     */
+    default Columns columns() {
+        return new ArrayColumns(this);
+    }
 
     /** The cell as an object: String, Long, Double, Boolean, double[] or null. */
     default Object value(String column, int row) {

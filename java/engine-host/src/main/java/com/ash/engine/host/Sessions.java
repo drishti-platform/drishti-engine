@@ -287,7 +287,7 @@ public final class Sessions implements AutoCloseable {
 
     /** Opens {@code e} on a host thread of its own; when it is the successor of {@code before}, swaps it in once ready. */
     private void start(Entry e, Entry before) {
-        Thread.ofVirtual().name("engine-session-open").start(() -> {
+        Runnable opening = () -> {
             try {
                 e.inputs = inputs.apply(e.key);
                 Session s = instance.session(e.key.snapshot(), e.inputs, e.control);
@@ -311,7 +311,26 @@ public final class Sessions implements AutoCloseable {
                 }
                 e.opened.completeExceptionally(x);
             }
-        });
+        };
+        java.util.concurrent.ExecutorService pool = instance.openExecutor();
+        if (pool == null) {
+            Thread.ofVirtual().name("engine-session-open").start(opening);
+            return;
+        }
+        try {
+            pool.execute(opening);
+        } catch (java.util.concurrent.RejectedExecutionException x) {          // every open thread is busy: this open fails, the next ask tries again
+            synchronized (this) {
+                open.remove(e.key, e);
+                retiring.remove(e);
+                if (before != null && before.successor == e) {
+                    before.successor = null;
+                }
+                notifyAll();
+            }
+            e.opened.completeExceptionally(new EngineException("ENG-5001", EngineException.Kind.LIMIT,
+                    instance.id() + " is opening as many sessions as it has threads; ask again"));
+        }
     }
 
     /** The stale entry out (closed after its last call), its successor in. */

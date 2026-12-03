@@ -57,13 +57,13 @@ final class Lifecycle {
         Set<Thread> before = new HashSet<>(Thread.getAllStackTraces().keySet());
         try (KitHost.Opened o = host.open(c, KitHost.Variation.PLAIN)) {
             Engine engine = host.within(() -> host.subject().create());
-            EngineInstance inst = new EngineInstance(d.id(), engine, Thread.currentThread().getContextClassLoader());
+            EngineInstance inst = new EngineInstance(d.id() + "-1", engine, Thread.currentThread().getContextClassLoader());
             out.add(Result.of(GROUP, s, "legal transitions", transitions(inst, o), null));
             out.add(Result.of(GROUP, s, "no worker seam is words", noSeam(host, o), null));
             // a second instance, running, for the suspend and resume law
             Engine second = host.within(() -> host.subject().create());
-            EngineInstance run = new EngineInstance(d.id(), second, Thread.currentThread().getContextClassLoader());
-            run.boot(o.context());
+            EngineInstance run = new EngineInstance(d.id() + "-2", second, Thread.currentThread().getContextClassLoader());
+            run.boot(o.siblingContext());
             Duration latency = d.limits().cancelLatency();
             Session session = run.session(Snapshot.of(c.given().snapshot()), Checks.inputsOf(host, c), o.control());
             Request req = KitHost.request(d, c, KitHost.Variation.PLAIN);
@@ -111,7 +111,7 @@ final class Lifecycle {
         EngineContext none = withoutWorkers(o.context());
         try {
             Engine e = host.within(() -> host.subject().create());
-            EngineInstance i = new EngineInstance(d.id(), e, Thread.currentThread().getContextClassLoader());
+            EngineInstance i = new EngineInstance(d.id() + "-3", e, Thread.currentThread().getContextClassLoader());
             try {
                 i.init(none);
                 i.start();
@@ -147,13 +147,14 @@ final class Lifecycle {
     /** NEW to SHUTDOWN, every legal step taken and every illegal call refused as ENG-5020. Null when it holds. */
     private static String transitions(EngineInstance i, KitHost.Opened o) {
         List<String> bad = new ArrayList<>();
+        EngineContext own = o.siblingContext();                         // not the opened engine's context: its worker sets are its own
         expect(bad, i, LifecycleState.NEW);
         refused(bad, "start on NEW", () -> i.start());
         refused(bad, "resume on NEW", () -> i.resume());
         refused(bad, "suspend on NEW", () -> i.suspend(null, Duration.ZERO, null));
-        step(bad, "init", () -> i.init(o.context()));
+        step(bad, "init", () -> i.init(own));
         expect(bad, i, LifecycleState.INITIALISED);
-        refused(bad, "init twice", () -> i.init(o.context()));
+        refused(bad, "init twice", () -> i.init(own));
         refused(bad, "resume on INITIALISED", () -> i.resume());
         refused(bad, "suspend on INITIALISED", () -> i.suspend(null, Duration.ZERO, null));
         step(bad, "start", () -> i.start());

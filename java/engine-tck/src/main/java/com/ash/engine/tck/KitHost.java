@@ -230,8 +230,16 @@ public final class KitHost {
         HostContext ctx = new HostContext(d, options, work, Clock.fixed(now, ZoneOffset.UTC), ex, budget, Map.of(), s -> Optional.empty(),
                 s -> bySnapshot.containsKey(s.text()) ? bySnapshot.get(s.text()).stamps() : new TreeMap<>(), workers.workersFor(seat, work));
         Engine engine = within(subject::create);
+        java.util.concurrent.atomic.AtomicInteger siblings = new java.util.concurrent.atomic.AtomicInteger();
         Opened o = new Opened(this, c, v, engine, ctx, ex, work, rows, snapshot, bySnapshot);
         o.seat = seat;
+        o.sibling = () -> {                                             // another instance beside this one: its own seat, so its worker sets never clash with ours
+            int n = siblings.incrementAndGet();
+            String other = seat + "-" + n;
+            o.extraSeats.add(other);
+            return new HostContext(d, options, work, Clock.fixed(now, ZoneOffset.UTC), ex, new Budget(v.budget()), Map.of(), s -> Optional.empty(),
+                    s -> bySnapshot.containsKey(s.text()) ? bySnapshot.get(s.text()).stamps() : new TreeMap<>(), workers.workersFor(other, work));
+        };
         if (v.images()) {                                               // the case's own folder: a second run finds the first's images
             String signature = v.perViewer() ? Cases.signature(v.visibility() != null ? v.visibility() : c.request().visibility()) : "all";
             o.kept = new KeptImages(workRoot.resolve("kept").resolve(KeptImages.safe(c.name())), d.id(), d.version(), ctx.descriptorHash(),
@@ -310,7 +318,12 @@ public final class KitHost {
         Session session;
         KeptImages kept;
         String seat;
+        java.util.function.Supplier<HostContext> sibling;
+        final java.util.List<String> extraSeats = new java.util.concurrent.CopyOnWriteArrayList<>();
         private boolean closed;
+
+        /** A context for a second instance of the same engine beside this one: its own worker seat, the same work folder and options. */
+        public HostContext siblingContext() { return sibling.get(); }
 
         Opened(KitHost host, Cases.Case c, Variation v, Engine engine, HostContext ctx, ExecutorService ex, Path work,
                 Map<String, List<Map<String, Object>>> rows, Snapshot snapshot, Map<String, RowInputs> bySnapshot) {
@@ -431,6 +444,7 @@ public final class KitHost {
                     kept.close();
                 }
                 if (seat != null) {
+                    extraSeats.forEach(host.workers::stop);
                     host.workers.stop(seat);                            // the engine's worker processes end with it
                 }
                 ex.shutdownNow();

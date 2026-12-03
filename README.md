@@ -5,7 +5,7 @@ summary: >-
   The engine contract of the Drishti family: a small JDK-only API an engine implements, a kit (TCK) that proves an engine keeps it with
   a JDK and nothing else, and the delivery a host shares (one loader per engine JAR, discovery, the compatibility rule in words).
   An engine is a pure, deterministic, explained function from contract tables to tables, built and certified without any host.
-status: 0.1.1, milestone E0/E1 of combined i8; engine-api 0.x until three engines pass (EN-27)
+status: 0.1.2.1, milestone E0/E1 of combined i8; engine-api 0.x until three engines pass (EN-27)
 coordinates: {groupId: com.ash.engine, package: com.ash.engine (API), com.ash.engine.host, com.ash.engine.tck, bom: com.ash.engine:engine-bom}
 java: 21
 modules: [engine-api, engine-host, engine-inputs-files, engine-tck, engine-cli, engine-sample, engine-guards, engine-bom]
@@ -40,13 +40,13 @@ Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)
 | `engine-cli` | `com.ash.engine.cli` | `engine run`: any engine JAR over a folder of JSONL files with no host; tables as JSONL, the answer and its stamp, an explanation and the workbook out. Also built as `engine-cli-<v>-cli.jar` | `engine-host`, `engine-inputs-files`, `tools-xlsx` |
 | `engine-sample` | `com.ash.sample.engines` | one JAR, two example engines built the way any engine is: `wmean` (the specification's worked example: explain, workbook, incremental, partition, what-if, progressive) and `group-totals` (read as the caller, grouped at the source, `force-fixed-order`); its kit cases under `tck/cases`; its kit and the drop-in tests run on the packaged JAR in this build | `engine-api`, `tools-xlsx` (both provided) |
 | `engine-guards` | | the repository's rules, as tests (below); not published | |
-| `engine-bom` | | one version for every module | |
+| `engine-bom` | | the versions of every module: 0.1.2.1, except `engine-api` (0.1.2, the engine API version) | |
 
 ## The kit
 
 ```text
-java -jar engine-tck-0.1.1-cli.jar tck run   --engine engine-sample-0.1.1.jar --cases engine-sample/tck/cases --out target/kit
-java -jar engine-tck-0.1.1-cli.jar tck bench --engine engine-sample-0.1.1.jar --cases engine-sample/tck/cases --out target/bench.jsonl
+java -jar engine-tck-0.1.2.1-cli.jar tck run   --engine engine-sample-0.1.2.1.jar --cases engine-sample/tck/cases --out target/kit
+java -jar engine-tck-0.1.2.1-cli.jar tck bench --engine engine-sample-0.1.2.1.jar --cases engine-sample/tck/cases --out target/bench.jsonl
 ```
 
 It needs a JDK 21 and nothing else: no host, no network, no Drishti artifact. It opens the JAR through the same `EngineJarLoader` a host

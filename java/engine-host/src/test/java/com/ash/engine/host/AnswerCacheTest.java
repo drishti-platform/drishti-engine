@@ -25,6 +25,7 @@ import com.ash.engine.Table;
 import com.ash.engine.TableSchema;
 import com.ash.engine.Tables;
 import java.util.List;
+import org.junit.jupiter.api.io.TempDir;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 
@@ -105,5 +106,178 @@ class AnswerCacheTest {
         long many = AnswerCache.weigh(new Answer(Status.COMPLETE, List.of(distinct.build()), List.of(), st, List.of()));
         assertThat(one).isLessThan(50_000);
         assertThat(many).isGreaterThan(500_000);
+    }
+
+    // ---- spilled answers (0.1.2) ----------------------------------------------------------------------------------------------------
+
+    private static Answer spilled(AnswerSpill spill, String request) {
+        Answer k = spill.keep(AnswerSpillTest.answer(request, 300, Status.COMPLETE));
+        assertThat(AnswerSpill.spilled(k)).isTrue();
+        return k;
+    }
+
+    @Test
+    void aSpilledAnswerWeighsItsHandlesAndCountsItsFile(@TempDir java.nio.file.Path dir) throws Exception {
+        AnswerSpill spill = new AnswerSpill(dir, KeptImages.Mapper.JDK, 0);
+        Answer k = spilled(spill, "a");
+        int cols = k.tables().get(0).schema().columns().size();
+        assertThat(AnswerCache.weigh(k)).isEqualTo(64 + 64 + 512 + 96L * cols + ((AnswerFiles.MappedTable) k.tables().get(0)).heapBytes());
+        AnswerCache c = new AnswerCache(1 << 20);
+        AnswerCache.Kept kept = c.put(k, "e", "s");
+        assertThat(kept.mappedBytes()).isEqualTo(AnswerSpill.mappedBytes(k)).isPositive();
+        assertThat(c.mappedBytes()).isEqualTo(kept.mappedBytes());
+        assertThat(c.mappedEntries()).isEqualTo(1);
+        c.removeIf(x -> true);
+        assertThat(c.mappedBytes()).isZero();
+        assertThat(c.mappedEntries()).isZero();
+    }
+
+    @Test
+    void theMappedMaximumAndTheEntryLimitEvictLeastRecentlyUsed(@TempDir java.nio.file.Path dir) throws Exception {
+        AnswerSpill spill = new AnswerSpill(dir, KeptImages.Mapper.JDK, 0);
+        Answer a = spilled(spill, "a");
+        long one = AnswerSpill.mappedBytes(a);
+        AnswerCache byBytes = new AnswerCache(1 << 24);
+        byBytes.maximumMapped(one * 2 + one / 2);
+        byBytes.put(a, "e", "s");
+        byBytes.put(spilled(spill, "b"), "e", "s");
+        byBytes.get(a.stamp().text());
+        byBytes.put(spilled(spill, "c"), "e", "s");
+        assertThat(byBytes.size()).isLessThanOrEqualTo(2);
+        assertThat(byBytes.get(a.stamp().text())).as("used last").isNotNull();
+        assertThat(byBytes.mappedBytes()).isLessThanOrEqualTo(byBytes.maximumMapped());
+        AnswerCache byEntries = new AnswerCache(1 << 24, 4);
+        List<Answer> six = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            Answer k = spilled(spill, "e" + i);
+            six.add(k);
+            byEntries.put(k, "e", "s");
+        }
+        assertThat(byEntries.mappedEntries()).isEqualTo(4);
+        assertThat(byEntries.get(six.get(0).stamp().text())).isNull();
+        assertThat(byEntries.get(six.get(5).stamp().text())).isNotNull();
+        assertThat(AnswerCache.MAX_MAPPED_ENTRIES).isEqualTo(16_384);
+    }
+
+    @Test
+    void onEvictIsCalledOnceForEveryEntryThatLeavesAndNeverUnderTheMonitor(@TempDir java.nio.file.Path dir) throws Exception {
+        AnswerSpill spill = new AnswerSpill(dir, KeptImages.Mapper.JDK, 0);
+        AnswerCache c = new AnswerCache(1 << 24, 4);
+        java.util.Map<String, Integer> left = new java.util.HashMap<>();
+        java.util.concurrent.atomic.AtomicBoolean locked = new java.util.concurrent.atomic.AtomicBoolean();
+        c.onEvict(k -> {
+            locked.set(locked.get() || Thread.holdsLock(c));
+            left.merge(k.answer().stamp().request(), 1, Integer::sum);
+        });
+        for (int i = 0; i < 6; i++) {                                    // trim by the entry limit
+            c.put(spilled(spill, "t" + i), "e", i < 5 ? "x" : "y");
+        }
+        assertThat(left).containsOnlyKeys("t0", "t1");
+        c.removeIf(k -> k.snapshot().equals("y"));                       // removeIf
+        assertThat(left).containsOnlyKeys("t0", "t1", "t5");
+        AnswerCache.Kept g = c.put(spilled(spill, "g"), "e", "z");       // grow over the maximum
+        c.maximum(Math.max(1, c.bytes() - 1));                           // a lowered maximum trims
+        assertThat(left.keySet()).hasSizeGreaterThanOrEqualTo(4);
+        c.grow(g, 1L << 40);
+        assertThat(c.get(g.answer().stamp().text())).isNull();
+        assertThat(left).containsKey("g");
+        assertThat(left.values()).allMatch(n -> n == 1);
+        assertThat(locked.get()).as("the hook runs after the monitor is released").isFalse();
+    }
+
+    @Test
+    void aSpilledAnswerThatLosesThePutIsDroppedWithItsFile(@TempDir java.nio.file.Path dir) throws Exception {
+        AnswerSpill spill = new AnswerSpill(dir, KeptImages.Mapper.JDK, 0);
+        Answer heap = AnswerSpillTest.answer("a", 300, Status.COMPLETE);
+        Answer mapped = spilled(spill, "a");
+        AnswerCache c = new AnswerCache(1 << 20);
+        List<AnswerCache.Kept> seen = new java.util.ArrayList<>();
+        c.onEvict(k -> {
+            seen.add(k);
+            spill.drop(k.answer());
+        });
+        AnswerCache.Kept first = c.put(heap, "e", "s");
+        assertThat(c.put(mapped, "e", "s")).isSameAs(first);
+        assertThat(seen).hasSize(1);
+        assertThat(seen.get(0).answer()).isSameAs(mapped);
+        assertThat(AnswerSpillTest.files(dir).stream().filter(p -> p.toString().endsWith(".ans"))).isEmpty();
+        assertThat(c.mappedBytes()).isZero();
+        assertThat(c.mappedEntries()).isZero();
+        assertThat(c.size()).isEqualTo(1);
+    }
+
+    @Test
+    void theSameSpilledAnswerPutTwiceKeepsItsFile(@TempDir java.nio.file.Path dir) throws Exception {
+        AnswerSpill spill = new AnswerSpill(dir, KeptImages.Mapper.JDK, 0);
+        Answer mapped = spilled(spill, "a");
+        AnswerCache c = new AnswerCache(1 << 20);
+        List<AnswerCache.Kept> seen = new java.util.ArrayList<>();
+        c.onEvict(seen::add);
+        AnswerCache.Kept first = c.put(mapped, "e", "s");
+        assertThat(c.put(mapped, "e", "s")).isSameAs(first);
+        Answer wrapped = new Answer(mapped.status(), mapped.tables(), mapped.missing(), mapped.stamp(), List.of("more"));
+        assertThat(c.put(wrapped, "e", "s")).isSameAs(first);                // shares its tables: not the loser's file to delete
+        assertThat(seen).isEmpty();
+        assertThat(AnswerSpillTest.files(dir).stream().filter(p -> p.toString().endsWith(".ans"))).hasSize(1);
+    }
+
+    @Test
+    void twoConcurrentPutsOfASpilledStampLeaveOneFileAndOneEntry(@TempDir java.nio.file.Path dir) throws Exception {
+        AnswerSpill spill = new AnswerSpill(dir, KeptImages.Mapper.JDK, 0);
+        AnswerCache c = new AnswerCache(1 << 20);
+        c.onEvict(k -> spill.drop(k.answer()));
+        Answer heapAnswer = AnswerSpillTest.answer("a", 300, Status.COMPLETE);
+        Answer mapped = spilled(spill, "a");
+        java.util.concurrent.CyclicBarrier go = new java.util.concurrent.CyclicBarrier(2);
+        Thread[] ts = {new Thread(() -> put(c, go, heapAnswer)), new Thread(() -> put(c, go, mapped))};
+        for (Thread t : ts) {
+            t.start();
+        }
+        for (Thread t : ts) {
+            t.join();
+        }
+        long files = AnswerSpillTest.files(dir).stream().filter(p -> p.toString().endsWith(".ans")).count();
+        assertThat(c.size()).isEqualTo(1);
+        assertThat(files).isEqualTo(c.mappedEntries());                       // a file stays only when its entry is kept
+    }
+
+    private static void put(AnswerCache c, java.util.concurrent.CyclicBarrier go, Answer a) {
+        try {
+            go.await();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        c.put(a, "e", "s");
+    }
+
+    @Test
+    void aDictionaryColumnIsWeighedByItsStrings(@TempDir java.nio.file.Path dir) throws Exception {
+        TableSchema schema = new TableSchema("t", List.of(ColumnSchema.of("CPTY", "string", false)), List.of(), List.of());
+        Tables.Builder b = Tables.of(schema);
+        for (int i = 0; i < 16_000; i++) {
+            b.row("COUNTERPARTY_NUMBER_" + (i % 1000));
+        }
+        Answer a = new Answer(Status.COMPLETE, List.of(b.build()), List.of(), new Stamp("e", "1", "d", "o", new TreeMap<>(), "dict", 0), List.of());
+        Answer k = new AnswerSpill(dir, KeptImages.Mapper.JDK, 0).keep(a);
+        assertThat(AnswerSpill.spilled(k)).isTrue();
+        assertThat(((AnswerFiles.MappedTable) k.tables().get(0)).heapBytes()).isGreaterThan(40_000);
+        assertThat(AnswerCache.weigh(k)).isGreaterThan(64 + 64 + 512 + 96 + 40_000);
+    }
+
+    @Test
+    void aHookThatThrowsDoesNotStopTheOthersOrCorruptTheCache() {
+        AnswerCache c = new AnswerCache(1 << 20);
+        List<String> seen = new java.util.ArrayList<>();
+        c.onEvict(k -> {
+            seen.add(k.answer().stamp().text());
+            throw new IllegalStateException("host hook");
+        });
+        c.put(answer("a", 10, Status.COMPLETE), "e", "s");
+        c.put(answer("b", 10, Status.COMPLETE), "e", "s");
+        c.removeIf(x -> true);
+        assertThat(seen).hasSize(2);
+        assertThat(c.size()).isZero();
+        assertThat(c.put(answer("c", 10, Status.COMPLETE), "e", "s")).isNotNull();
+        assertThat(c.size()).isEqualTo(1);
     }
 }

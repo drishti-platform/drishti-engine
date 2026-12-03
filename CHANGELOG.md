@@ -1,6 +1,41 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Engine. Proprietary: see LICENSE. -->
 # Changelog
 
+## 0.1.2.1 (2026-12-03)
+
+The ask pool and the watchdog (i9c MK-2, Fable plan i9c-kernel-specs 2.1). Additive; `engine-api` is unchanged. The artefacts are 0.1.2.1 except `engine-api`, which stays 0.1.2 (the engine API version); import `engine-bom` 0.1.2.1 or pin the two separately.
+There is no separate v0.1.2 tag: 0.1.2.1 is the first release that carries the 0.1.2 content below.
+What changes for an engine author: the kit gains the law `interrupt`, so an engine that passed kit 0.1.2 can fail kit 0.1.2.1.
+
+- `engine-host`: `AskPool` (two executors an instance, platform daemon threads `drishti-engine-<id>-ask-N` and `-open-N`, no queue: a full
+  pool is `ENG-5001`); `EngineInstance` takes a pool and `request(call, control, onEnd, onLate)`: the call runs on an ask thread, the count
+  falls in the task's `finally`, `onEnd` runs once (on the ask thread before the caller returns, or on the caller's when the call never
+  started), the caller leaves at the control's deadline (`ENG-5011`) or when interrupted (`ENG-5010`), a late answer reaches `onLate`; a
+  request made on an ask thread of the same instance runs inline; without a pool the call runs on the caller's thread as before.
+  `EngineInstance.quarantine(code, words)` is `contain`'s quarantine with a code; `admit` answers the stored code. `Watchdog` (no thread of
+  its own; the host ticks it): interrupt once at the deadline plus the cancel latency, stuck at the larger of three latencies and 5 s (stack
+  logged, instance DEGRADED), quarantine `ENG-5026` at `limits.stuck-requests` (default 2) stuck or one stuck for 60 s. `Sessions` opens on
+  the instance's open threads when it has a pool. New file key `limits.stuck-requests`.
+- Kit: the lifecycle law gives every instance it boots its own id (`<id>-<n>`) and its own context and worker seat, so an engine that names worker
+  sets after its id (the Python engine on the supervisor) no longer gets `ENG-5020` for the second instance.
+- Specification 5.3 (an interrupt is a cancellation), 11.2 (`ENG-5026`). Kit law `interrupt` (lifecycle group): an engine that swallows an
+  interrupt fails with its own finding.
+
+## 0.1.2 (2026-12-03; not tagged on its own, shipped inside 0.1.2.1)
+
+Answers off the heap (i9c, Fable plan i9c-kernel-specs 1.4). Additive; a 0.1.2 host runs engines built for 0.1.1 and 0.1 unchanged.
+
+- `engine-api`: `Table.inPlace()` (true when the host reads the table's cells from mapped memory; the five array accessors of such a table
+  copy the column), `Table.columns()` (the table as `Columns`, a view over the arrays for a heap table), `Columns.list(column, row)` (a list
+  cell as a read-only `DoubleBuffer`, null for a null cell).
+- `engine-host`: `AnswerFiles` writes an answer's tables to one file in the image format and reads them back in place; `AnswerSpill` spills
+  an answer whose heap weight passes a threshold and deletes the file when the cache lets the entry go (the mapping is left to the
+  collector, never unmapped by a call); `AnswerCache` weighs an in-place table by its handles, bounds the mapped bytes and the mapped
+  entries (`MAX_MAPPED_ENTRIES` 16,384), and reports every entry that leaves through `onEvict`; `ImageFile.openWhole` maps a file once and
+  `ImageFile.write(..., durable)` can skip the final force.
+- Specification 13 rule 6 and 18 rule 9.
+- Hosts must give `AnswerSpill` `KeptImages.Mapper.JDK`, never `HostedEngine::map` (its shared arena is released only by `closeArena`, so no answer mapping would ever be unmapped); the mapper's region must be released by the garbage collector.
+
 ## 0.1.1 (2026-12-02)
 
 The artefact version is the engine API version (`EngineApi.VERSION` is read from a filtered resource); engines declaring `api: "0.1.1"` need a 0.1.1 host.

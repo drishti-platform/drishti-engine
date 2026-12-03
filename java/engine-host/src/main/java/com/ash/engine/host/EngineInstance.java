@@ -32,6 +32,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -67,6 +74,12 @@ public final class EngineInstance implements AutoCloseable {
     private volatile String failure;
     private volatile String reason;
     private volatile boolean quarantined;
+    private volatile String quarantineCode = "ENG-5027";
+    private volatile String stuckWords;
+    private final AskPool pool;
+    private volatile Watchdog watchdog;
+    private volatile long cancelLatencyMillis = 1_000;
+    private volatile int stuckLimit = 2;
     private volatile Runnable onQuarantine = () -> { };
 
     /**
@@ -85,11 +98,44 @@ public final class EngineInstance implements AutoCloseable {
      * null: {@link Lifecycles#START_TIMEOUT}). A null gate runs them on the caller's thread, unbounded.
      */
     public EngineInstance(String id, Engine engine, ClassLoader loader, Lifecycles gate, Duration bound) {
+        this(id, engine, loader, gate, bound, null);
+    }
+
+    /**
+     * An instance whose requests run on {@code pool}'s ask threads and whose sessions open on its open threads (MK-2); the pool belongs to
+     * the caller (it ends with the generation: {@link AskPool#close()}). A null pool runs requests on the caller's thread, as before.
+     */
+    public EngineInstance(String id, Engine engine, ClassLoader loader, Lifecycles gate, Duration bound, AskPool pool) {
+        this.pool = pool;
         this.id = id;
         this.engine = engine;
         this.loader = loader;
         this.gate = gate;
         this.bound = bound == null ? Lifecycles.START_TIMEOUT : bound;
+    }
+
+    public String id() {
+        return id;
+    }
+
+    /** The executor sessions open on (the pool's open threads), or null: the host's own thread. */
+    ExecutorService openExecutor() {
+        return pool == null ? null : pool.opens();
+    }
+
+    /**
+     * Gives the instance its watchdog: a request whose caller left at its deadline is watched with {@code cancelLatency} (the descriptor's)
+     * and {@code stuckRequests} ({@code limits.stuck-requests}). No watchdog: the caller still leaves at its deadline, nobody interrupts.
+     */
+    public void watchdog(Watchdog watchdog, Duration cancelLatency, int stuckRequests) {
+        this.cancelLatencyMillis = cancelLatency == null ? 1_000 : Math.max(0, cancelLatency.toMillis());
+        this.stuckLimit = Math.max(1, stuckRequests);
+        this.watchdog = watchdog;
+    }
+
+    /** The watchdog's word that a request did not stop (null: none); the instance reads DEGRADED while it is set and it runs. */
+    void stuckWords(String words) {
+        this.stuckWords = words;
     }
 
     public LifecycleState state() {
@@ -335,6 +381,9 @@ public final class EngineInstance implements AutoCloseable {
         if (s == LifecycleState.SUSPENDED && reason != null || s == LifecycleState.FAILED && failure != null) {
             return withState(Health.of(s, now), s);
         }
+        if (s == LifecycleState.RUNNING && stuckWords != null) {
+            return Health.degraded(now, stuckWords);
+        }
         Health own;
         try {
             own = engine.health();
@@ -398,19 +447,186 @@ public final class EngineInstance implements AutoCloseable {
             throw new EngineException("ENG-5023", Kind.REFUSED, id + " is suspended" + (reason == null ? "" : ": " + reason));
         }
         if (s == LifecycleState.FAILED && quarantined) {
-            throw new EngineException("ENG-5027", Kind.UNAVAILABLE, id + " is quarantined: " + failure);
+            throw new EngineException(quarantineCode, Kind.UNAVAILABLE, id + " is quarantined: " + failure);
         }
         throw new EngineException("ENG-5020", Kind.REFUSED, id + " is " + s + "; requests and sessions need a running instance");
     }
 
-    /** A request on a session: refused unless RUNNING, counted while it runs (suspend waits for it). */
+    /** A request on a session: refused unless RUNNING, counted while it runs (suspend waits for it). No deadline, on the caller's thread. */
     public <T> T request(Callable<T> call) throws EngineException {
+        return request(call, null, () -> { }, late -> { });
+    }
+
+    /**
+     * A request on a session (MK-2). Counted from this call; the count falls in the task's {@code finally}, after the call and before the
+     * caller is told. With a pool the call runs on an ask thread and this thread waits for its result or the control's deadline: at the
+     * deadline the control is cancelled, the task goes to the watchdog and the caller gets {@code ENG-5011}; interrupted, the control is
+     * cancelled and the caller gets {@code ENG-5010}. A full pool is {@code ENG-5001} at once. A request made on an ask thread of this
+     * pool runs inline. Without a pool the call runs on this thread.
+     *
+     * <p>{@code onEnd} runs exactly once: on the ask thread when the call ends (before the caller returns), or on this thread when the call
+     * never started (refused, pool full) or ran inline. {@code onLate} gets the result of a call that ended after its caller left.
+     */
+    public <T> T request(Callable<T> call, Control control, Runnable onEnd, Consumer<T> onLate) throws EngineException {
         inFlight.incrementAndGet();
+        if (pool == null || pool.onAskThread()) {
+            try {
+                admit();
+                return within(call);
+            } finally {
+                inFlight.decrementAndGet();
+                onEnd.run();
+            }
+        }
         try {
             admit();
-            return within(call);
-        } finally {
+        } catch (EngineException | RuntimeException e) {
             inFlight.decrementAndGet();
+            onEnd.run();
+            throw e;
+        }
+        Task<T> task = new Task<>();
+        Runnable run = () -> pool.runAsk(() -> task.run(call, onEnd, onLate));
+        try {
+            pool.asks().execute(run);
+        } catch (RejectedExecutionException e) {
+            inFlight.decrementAndGet();
+            onEnd.run();
+            throw new EngineException("ENG-5001", Kind.LIMIT, id + " is answering as many requests as it has threads; ask again");
+        }
+        return await(task, control);
+    }
+
+    /** One request on an ask thread: the caller waits on {@code result}; {@code state} decides who gets the answer. */
+    private final class Task<T> {
+        static final int RUNNING = 0, DONE = 1, ABANDONED = 2;
+        final java.util.concurrent.atomic.AtomicInteger state = new java.util.concurrent.atomic.AtomicInteger(RUNNING);
+        final CompletableFuture<T> result = new CompletableFuture<>();
+        volatile Thread thread;
+        volatile boolean ended;
+        volatile Watchdog.Ticket ticket;
+
+        void run(Callable<T> call, Runnable onEnd, Consumer<T> onLate) {
+            thread = Thread.currentThread();
+            T value = null;
+            Throwable failed = null;
+            try {
+                value = within(call);
+            } catch (EngineException | RuntimeException | Error e) {
+                failed = e;
+            } finally {
+                ended = true;
+                Watchdog w = watchdog;
+                Watchdog.Ticket t = ticket;
+                if (w != null && t != null) {
+                    w.forget(t);                                       // after this the watchdog never interrupts this thread again
+                }
+                Thread.interrupted();                                  // an interrupt of the watchdog's ends with the task
+                inFlight.decrementAndGet();
+                try {
+                    onEnd.run();
+                } catch (RuntimeException | Error e) {
+                    failed = failed == null ? e : failed;
+                }
+            }
+            if (failed != null) {
+                if (state.compareAndSet(RUNNING, DONE)) {
+                    beforeComplete.run();
+                    result.completeExceptionally(failed);
+                }
+            } else if (state.compareAndSet(RUNNING, DONE)) {
+                beforeComplete.run();
+                result.complete(value);
+            } else {
+                try {
+                    onLate.accept(value);
+                } catch (RuntimeException | Error e) {
+                    // a late answer nobody can keep is dropped
+                }
+            }
+        }
+    }
+
+    /** Test seam: runs between a task's winning compare-and-set and the completion of its future (the deadline tie). */
+    volatile Runnable beforeComplete = () -> { };
+
+    private <T> T await(Task<T> task, Control control) throws EngineException {
+        Instant deadline = control == null ? Instant.MAX : control.deadline();
+        try {
+            if (deadline == null || deadline == Instant.MAX) {
+                return task.result.get();
+            }
+            long wait = Duration.between(Instant.now(), deadline).toNanos();
+            return task.result.get(Math.max(0, wait), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            if (!task.state.compareAndSet(Task.RUNNING, Task.ABANDONED)) {
+                return finished(task);                                 // it finished in the same instant: its completion follows at once
+            }
+            cancel(control);
+            hand(task, deadline);
+            throw new EngineException("ENG-5011", Kind.TIMED_OUT, "the deadline passed");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            if (task.state.compareAndSet(Task.RUNNING, Task.ABANDONED)) {
+                cancel(control);
+                hand(task, deadline);
+            }
+            throw new EngineException("ENG-5010", Kind.CANCELLED, "interrupted while the request ran");
+        } catch (ExecutionException e) {
+            throw rethrow(e.getCause());
+        }
+    }
+
+    /** The task won the compare-and-set: wait (blocking, interrupt remembered and restored) for its completion and unwrap it. */
+    private <T> T finished(Task<T> task) throws EngineException {
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    return task.result.get();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (ExecutionException e) {
+                    throw rethrow(e.getCause());
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private EngineException rethrow(Throwable c) throws EngineException {
+        if (c instanceof EngineException x) {
+            throw x;
+        }
+        if (c instanceof RuntimeException x) {
+            throw x;
+        }
+        if (c instanceof Error x) {
+            throw x;
+        }
+        throw new EngineException("ENG-9000", Kind.FAILED, id + " failed: " + c, Map.of(), c);
+    }
+
+    private static void cancel(Control control) {
+        if (control instanceof HostControl h) {
+            h.cancel();
+        }
+    }
+
+    /** The caller left: the running task is the watchdog's (a task with no deadline, or no watchdog, is not watched). */
+    private <T> void hand(Task<T> task, Instant deadline) {
+        Watchdog w = watchdog;
+        Thread t = task.thread;
+        if (w == null || t == null || deadline == null || deadline == Instant.MAX) {
+            return;
+        }
+        Watchdog.Ticket ticket = w.watch(this, Watchdog.Handle.of(t), deadline.toEpochMilli(), cancelLatencyMillis, stuckLimit);
+        task.ticket = ticket;
+        if (task.ended) {
+            w.forget(ticket);
         }
     }
 
@@ -447,9 +663,20 @@ public final class EngineInstance implements AutoCloseable {
         }
         String words = (e instanceof OutOfMemoryError ? "out of memory" : "an error of the virtual machine (" + e.getClass().getSimpleName() + ")")
                 + " in a call: quarantined; start it again or restart the node";
+        quarantine("ENG-5027", words);
+        return new EngineException("ENG-5027", Kind.UNAVAILABLE, id + " is quarantined: " + words, Map.of(), e);
+    }
+
+    /**
+     * Quarantines the instance: FAILED with {@code words}, refusing every later request with {@code code} ({@code ENG-5027} for an error of
+     * the virtual machine, {@code ENG-5026} for a request that did not stop), the {@link #onQuarantine} hook run once. From any thread, no
+     * lock. Nothing when the instance is shut down or quarantined already.
+     */
+    public void quarantine(String code, String words) {
         boolean first = false;
         if (phase.get() != Phase.SHUTDOWN && !quarantined) {           // no lock: the thread may meet the error under any monitor
             failure = words;
+            quarantineCode = code;
             quarantined = true;
             Phase p;
             do {
@@ -464,7 +691,6 @@ public final class EngineInstance implements AutoCloseable {
                 // the quarantine stands; the host's own words say what it could not release
             }
         }
-        return new EngineException("ENG-5027", Kind.UNAVAILABLE, id + " is quarantined: " + words, Map.of(), e);
     }
 
     /**
