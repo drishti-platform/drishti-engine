@@ -24,8 +24,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
  * The host's answer cache (specification 13 rule 6), one per host for every engine it runs: a final answer kept by its stamp (engine,
@@ -49,6 +51,7 @@ public final class AnswerCache {
         private final ConcurrentMap<String, Object> shaped = new ConcurrentHashMap<>();
         private long bytes;
         private final long mappedBytes;
+        private volatile boolean trimmed;
 
         Kept(Answer answer, String engine, String snapshot, long bytes) {
             this.answer = answer;
@@ -94,6 +97,8 @@ public final class AnswerCache {
     private volatile long maximumMapped;
     private final int maximumMappedEntries;
     private volatile Consumer<Kept> onEvict = k -> { };
+    private volatile UnaryOperator<Answer> demoter;
+    private final AtomicLong demotions = new AtomicLong();
     private long bytes;
     private long mappedBytes;
     private int mappedEntries;
@@ -123,6 +128,20 @@ public final class AnswerCache {
         this.onEvict = hook == null ? k -> { } : hook;
     }
 
+    /**
+     * The host's one way to keep a small answer askable after the cache evicts it for bytes: {@code d} turns it into an answer read in
+     * place from a file ({@link AnswerSpill#demote}); the cache keeps that, which weighs its handles only. Null (the default): an evicted
+     * answer is gone. An answer that is spilled already, or that left for another reason (removed, too heavy), is not demoted.
+     */
+    public void demoter(UnaryOperator<Answer> d) {
+        this.demoter = d;
+    }
+
+    /** Answers demoted into the spill since the cache was made. */
+    public long demotions() {
+        return demotions.get();
+    }
+
     private void fire(List<Kept> left) {
         Consumer<Kept> h = onEvict;
         boolean warned = false;
@@ -135,6 +154,23 @@ public final class AnswerCache {
                     java.util.logging.Logger.getLogger(AnswerCache.class.getName())
                             .log(java.util.logging.Level.WARNING, "the eviction hook failed: " + e, e);
                 }
+            }
+        }
+        UnaryOperator<Answer> d = demoter;
+        if (d == null) {
+            return;
+        }
+        for (Kept k : left) {                                           // outside the monitor: the demotion writes a file
+            if (!k.trimmed || AnswerSpill.spilled(k.answer)) {
+                continue;
+            }
+            try {
+                Answer light = d.apply(k.answer);
+                if (light != null && light != k.answer && AnswerSpill.spilled(light) && put(light, k.engine, k.snapshot) != null) {
+                    demotions.incrementAndGet();
+                }
+            } catch (RuntimeException e) {
+                // a demotion that fails leaves the answer evicted, as without one
             }
         }
     }
@@ -346,6 +382,7 @@ public final class AnswerCache {
             Kept k = it.next();
             it.remove();
             forget(k);
+            k.trimmed = true;
             left.add(k);
             evictions++;
         }
