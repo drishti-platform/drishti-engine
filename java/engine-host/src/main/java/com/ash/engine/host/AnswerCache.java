@@ -105,7 +105,12 @@ public final class AnswerCache {
         this(maximumBytes, MAX_MAPPED_ENTRIES);
     }
 
-    AnswerCache(long maximumBytes, int maximumMappedEntries) {
+    /**
+     * @param maximumBytes the most bytes kept (at least one entry is always kept)
+     * @param maximumMappedEntries the most spilled entries kept (each is one mapping; at least 1; {@link #MAX_MAPPED_ENTRIES} for the
+     *                             one-argument constructor)
+     */
+    public AnswerCache(long maximumBytes, int maximumMappedEntries) {
         this.maximum = Math.max(1, maximumBytes);
         this.maximumMappedEntries = Math.max(1, maximumMappedEntries);
     }
@@ -268,6 +273,11 @@ public final class AnswerCache {
 
     public long maximumMapped() {
         return maximumMapped;
+    }
+
+    /** The most spilled entries kept (one mapping each). */
+    public int maximumMappedEntries() {
+        return maximumMappedEntries;
     }
 
     /** The bytes of answer files the kept entries read in place. */

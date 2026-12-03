@@ -180,6 +180,11 @@ public final class EngineInstance implements AutoCloseable {
         return failure;
     }
 
+    /** The code every later request is refused with ({@code ENG-5027} an error of the virtual machine, {@code ENG-5026} a request that did not stop), null while the instance is not quarantined. */
+    public String quarantineCode() {
+        return quarantined ? quarantineCode : null;
+    }
+
     /** True when an error of the virtual machine in a call quarantined the instance ({@code ENG-5027}); a new instance is the way back. */
     public boolean quarantined() {
         return quarantined;
@@ -558,14 +563,14 @@ public final class EngineInstance implements AutoCloseable {
         }
     }
 
+    /** Test seam: runs first on the ask thread, before the task is known to it (a caller that left before the start). */
+    volatile Runnable beforeStart = () -> { };
+
     /** Test seam: runs between a task's winning compare-and-set and the completion of its future (the deadline tie). */
     volatile Runnable beforeComplete = () -> { };
 
     private <T> T await(Task<T> task, Control control) throws EngineException {
         Instant deadline = control == null ? Instant.MAX : control.deadline();
-    /** Test seam: runs first on the ask thread, before the task is known to it (a caller that left before the start). */
-    volatile Runnable beforeStart = () -> { };
-
         try {
             if (deadline == null || deadline == Instant.MAX) {
                 return task.result.get();
@@ -585,6 +590,8 @@ public final class EngineInstance implements AutoCloseable {
                 cancel(control);
                 hand(task, deadline);
             }
+            // a task that finished in the same instant is dropped with the caller's cancellation (ENG-5010): the caller was interrupted, so
+            // it is owed no answer, and the answer is not kept; a deadline that ties is the other branch above, which does return it
             throw new EngineException("ENG-5010", Kind.CANCELLED, "interrupted while the request ran");
         } catch (ExecutionException e) {
             throw rethrow(e.getCause());
