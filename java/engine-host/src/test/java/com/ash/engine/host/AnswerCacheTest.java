@@ -280,44 +280,4 @@ class AnswerCacheTest {
         assertThat(c.put(answer("c", 10, Status.COMPLETE), "e", "s")).isNotNull();
         assertThat(c.size()).isEqualTo(1);
     }
-
-    @Test
-    void aSmallAnswerEvictedForBytesIsDemotedIntoTheSpillAndStaysAskable(@TempDir java.nio.file.Path dir) throws Exception {
-        AnswerSpill spill = new AnswerSpill(dir, KeptImages.Mapper.JDK, 1 << 30);        // nothing is that heavy: only a demotion spills
-        AnswerCache c = new AnswerCache(1 << 20);
-        java.util.List<AnswerCache.Kept> dropped = new java.util.ArrayList<>();
-        c.onEvict(k -> {
-            dropped.add(k);
-            spill.drop(k.answer());
-        });
-        c.demoter(spill::demote);
-        Answer a = answer("a", 1_000, Status.COMPLETE);
-        Answer b = answer("b", 1_000, Status.COMPLETE);
-        long one = AnswerCache.weigh(a);
-        c.maximum(one + one / 2);                                                       // room for one heap answer, not two
-        c.put(a, "e", "s");
-        c.put(b, "e", "s");                                                             // a is evicted for bytes ...
-        AnswerCache.Kept again = c.get(a.stamp().text());
-        assertThat(again).as("... and demoted: still kept").isNotNull();
-        assertThat(AnswerSpill.spilled(again.answer())).isTrue();
-        assertThat(again.bytes()).isLessThan(one);
-        assertThat(again.answer().tables().get(0).rows()).isEqualTo(1_000);
-        assertThat(c.demotions()).isEqualTo(1);
-        assertThat(c.mappedEntries()).isEqualTo(1);
-        assertThat(java.nio.file.Files.walk(dir).filter(java.nio.file.Files::isRegularFile).count()).isEqualTo(1);
-        c.removeIf(x -> true);                                                          // a demoted entry that leaves drops its file
-        assertThat(java.nio.file.Files.walk(dir).filter(java.nio.file.Files::isRegularFile).count()).isZero();
-        assertThat(c.demotions()).as("an entry that was demoted is never demoted again").isEqualTo(1);
-    }
-
-    @Test
-    void withoutADemoterAnEvictedAnswerIsGoneAsBefore() {
-        AnswerCache c = new AnswerCache(1 << 20);
-        Answer a = answer("a", 1_000, Status.COMPLETE);
-        c.maximum(AnswerCache.weigh(a) + 100);
-        c.put(a, "e", "s");
-        c.put(answer("b", 1_000, Status.COMPLETE), "e", "s");
-        assertThat(c.get(a.stamp().text())).isNull();
-        assertThat(c.demotions()).isZero();
-    }
 }

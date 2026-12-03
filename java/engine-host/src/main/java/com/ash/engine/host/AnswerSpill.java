@@ -78,23 +78,11 @@ public final class AnswerSpill {
      * {@link #failures}; never thrown); else the same answer with tables read in place from its file.
      */
     public Answer keep(Answer a) {
-        return keep(a, threshold);
-    }
-
-    /**
-     * A light answer the cache is evicting for bytes, written to its file whatever its weight so that it stays askable at the cost of its
-     * handles ({@link AnswerCache#demoter}); {@code a} itself when it is spilled already, interim, unstamped or cannot be written.
-     */
-    public Answer demote(Answer a) {
-        return keep(a, 0);
-    }
-
-    private Answer keep(Answer a, long minimumWeight) {
         if (keeps.incrementAndGet() % 256 == 0) {
             sweep();
         }
         if (a == null || a.stamp() == null || a.status() == Status.INTERIM || a.tables().isEmpty() || spilled(a)
-                || AnswerCache.weigh(a) < minimumWeight) {
+                || AnswerCache.weigh(a) < threshold) {
             return a;
         }
         String name = name(a.stamp().text());

@@ -26,20 +26,6 @@ that wants Arrow files asks the host (`context.tableFiles()`); it never links Ar
 - Guards: only `engine-host-arrow` may name Arrow; its surface baseline; `api-since.txt` gains `TableFiles`, `EngineContext.tableFiles`,
   `Worker$Progress` at 0.1.3.
 - Specification 5.4 rule 6, 5.5 (new), 11.2 (`ENG-7006` to `ENG-7010`), 17.5 rule 1.
-- Host hardening (lane B, Fable gate findings E4 to E8; no engine author is affected):
-  - E4: a request whose caller left (deadline passed, interrupt) before its ask thread started is skipped, not run unwatched: it used to
-    hold the thread, the in-flight count and the host's `Running` for ever when the engine ignored cancel.
-  - E5: `Watchdog.watch(..., BooleanSupplier ended)`; `tick` drops, and never interrupts, a ticket whose task ended (a thread that went on
-    to another request could be interrupted when the cancel latency was near 0). The five-argument `watch` stays.
-  - E6: `Watchdog.tick` calls `EngineInstance.quarantine` after leaving its monitor (the host's quarantine hook no longer blocks every
-    ask thread that ends). `tick` and the five-argument `watch` lose the `synchronized` modifier in the surface baseline (the monitor is
-    private now); signatures and binary compatibility are unchanged.
-  - E7: already correct at 0.1.2.1 (`finished(task)` on the deadline tie); the interrupt branch's drop of a just-finished answer is
-    documented in `EngineInstance.await`.
-  - E8a: `EngineInstance.quarantineCode()` (null until quarantined). E8b: `new AnswerCache(maximumBytes, maximumMappedEntries)` is public,
-    with `maximumMappedEntries()`.
-  - E8c: `AnswerCache.demoter(UnaryOperator<Answer>)`, `demotions()` and `AnswerSpill.demote(Answer)`: a light answer evicted for bytes is
-    written to the spill and kept at the weight of its handles, so it stays askable; off unless the host sets a demoter.
 - Not in this lane: compressed table files (refused in words), list columns, mapped-byte accounting of a read result in `AnswerCache`.
 
 ## 0.1.2.1 (2026-12-03)
