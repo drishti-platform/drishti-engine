@@ -241,11 +241,40 @@ public final class Checks {
             out.add(Result.of("lifecycle", s, "deadline", ok2 ? null : "a request past its deadline gave " + y.brief(), null));
             String diff = Compare.same(base, o.ask());
             out.add(Result.of("lifecycle", s, "usable after cancel", diff, base.hash()));
+            out.add(interrupt(o, c, latency));
         } catch (Exception e) {
             out.add(Result.fail("lifecycle", s, "cancel", e.toString()));
         }
         out.add(budget(host, c, base));
         return out;
+    }
+
+    /**
+     * Specification 5.3 (MK-2): an interrupt is a cancellation and an engine never swallows one. A request made on a thread whose
+     * interrupt flag is set, with a control that is not cancelled, ends (answered or refused, either way) within twice the declared cancel
+     * latency; an engine that goes on working against the flag fails with its own finding.
+     */
+    private static Result interrupt(KitHost.Opened o, Cases.Case c, Duration latency) {
+        long bound = Math.max(latency.toMillis(), 1) * 2 + 50;
+        Thread t = Thread.ofPlatform().daemon(true).name("kit-interrupt").unstarted(() -> {
+            Thread.currentThread().interrupt();
+            o.ask(o.caseVisibility(), c.request().seed(), o.control());
+        });
+        long t0 = System.nanoTime();
+        t.start();
+        try {
+            t.join(bound + 1_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        if (t.isAlive()) {
+            t.interrupt();
+            return Result.of("lifecycle", c.name(), "interrupt", "a request made on an interrupted thread was still running after "
+                    + ms + " ms (declared cancel latency " + latency.toMillis() + " ms): the engine swallowed the interrupt", null);
+        }
+        return Result.of("lifecycle", c.name(), "interrupt", ms <= bound ? null : "ended after " + ms + " ms (declared "
+                + latency.toMillis() + " ms)", null);
     }
 
     private static Result budget(KitHost host, Cases.Case c, Outcome base) {

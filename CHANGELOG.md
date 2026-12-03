@@ -1,6 +1,22 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Engine. Proprietary: see LICENSE. -->
 # Changelog
 
+## 0.1.2.1 (unreleased)
+
+The ask pool and the watchdog (i9c MK-2, Fable plan i9c-kernel-specs 2.1). Additive; `engine-api` is unchanged.
+
+- `engine-host`: `AskPool` (two executors an instance, platform daemon threads `drishti-engine-<id>-ask-N` and `-open-N`, no queue: a full
+  pool is `ENG-5001`); `EngineInstance` takes a pool and `request(call, control, onEnd, onLate)`: the call runs on an ask thread, the count
+  falls in the task's `finally`, `onEnd` runs once (on the ask thread before the caller returns, or on the caller's when the call never
+  started), the caller leaves at the control's deadline (`ENG-5011`) or when interrupted (`ENG-5010`), a late answer reaches `onLate`; a
+  request made on an ask thread of the same instance runs inline; without a pool the call runs on the caller's thread as before.
+  `EngineInstance.quarantine(code, words)` is `contain`'s quarantine with a code; `admit` answers the stored code. `Watchdog` (no thread of
+  its own; the host ticks it): interrupt once at the deadline plus the cancel latency, stuck at the larger of three latencies and 5 s (stack
+  logged, instance DEGRADED), quarantine `ENG-5026` at `limits.stuck-requests` (default 2) stuck or one stuck for 60 s. `Sessions` opens on
+  the instance's open threads when it has a pool. New file key `limits.stuck-requests`.
+- Specification 5.3 (an interrupt is a cancellation), 11.2 (`ENG-5026`). Kit law `interrupt` (lifecycle group): an engine that swallows an
+  interrupt fails with its own finding.
+
 ## 0.1.2 (unreleased)
 
 Answers off the heap (i9c, Fable plan i9c-kernel-specs 1.4). Additive; a 0.1.2 host runs engines built for 0.1.1 and 0.1 unchanged.

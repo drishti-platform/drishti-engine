@@ -19,7 +19,7 @@
   <parent>
     <groupId>com.ash.engine</groupId>
     <artifactId>engine-parent</artifactId>
-    <version>0.1.2-SNAPSHOT</version>
+    <version>0.1.2.1-SNAPSHOT</version>
   </parent>
   <artifactId>engine-sample</artifactId>
   <name>Drishti Engine: engine-sample (the example engines, delivered as one JAR)</name>

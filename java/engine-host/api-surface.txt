@@ -5,11 +5,13 @@ class public abstract static interface com.ash.engine.host.Admission$Permit impl
 class public abstract static interface com.ash.engine.host.Budget$Yield
 class public abstract static interface com.ash.engine.host.KeptImages$Mapper
 class public abstract static interface com.ash.engine.host.Sessions$Lease implements java.lang.AutoCloseable
+class public abstract static interface com.ash.engine.host.Watchdog$Handle
 class public abstract static interface com.ash.engine.host.process.JavaWorker$Handler
 class public final class com.ash.engine.host.Admission
 class public final class com.ash.engine.host.AnswerCache
 class public final class com.ash.engine.host.AnswerFiles
 class public final class com.ash.engine.host.AnswerSpill
+class public final class com.ash.engine.host.AskPool implements java.lang.AutoCloseable
 class public final class com.ash.engine.host.Budget implements com.ash.engine.MemoryBudget
 class public final class com.ash.engine.host.BudgetPool
 class public final class com.ash.engine.host.ClassFiles
@@ -31,6 +33,7 @@ class public final class com.ash.engine.host.Sessions implements java.lang.AutoC
 class public final class com.ash.engine.host.Stamping
 class public final class com.ash.engine.host.StartChecks
 class public final class com.ash.engine.host.Versions
+class public final class com.ash.engine.host.Watchdog
 class public final class com.ash.engine.host.process.JavaWorker
 class public final class com.ash.engine.host.process.Supervisor implements java.lang.AutoCloseable
 class public final record com.ash.engine.host.Certificate
@@ -43,6 +46,7 @@ class public static final class com.ash.engine.host.AnswerCache$Kept
 class public static final class com.ash.engine.host.EngineJar$Refused extends java.lang.ReflectiveOperationException
 class public static final class com.ash.engine.host.EngineJar$Registered
 class public static final class com.ash.engine.host.ImageFile$Mapped
+class public static final class com.ash.engine.host.Watchdog$Ticket
 class public static final enum com.ash.engine.host.EngineInstance$Phase
 class public static final enum com.ash.engine.host.EngineLib$State
 class public static final enum com.ash.engine.host.StartChecks$Trust
@@ -111,6 +115,12 @@ com.ash.engine.host.AnswerSpill :: public static long com.ash.engine.host.Answer
 com.ash.engine.host.AnswerSpill :: public void com.ash.engine.host.AnswerSpill.clear()
 com.ash.engine.host.AnswerSpill :: public void com.ash.engine.host.AnswerSpill.drop(com.ash.engine.Answer)
 com.ash.engine.host.AnswerSpill :: public void com.ash.engine.host.AnswerSpill.sweep()
+com.ash.engine.host.AskPool :: public boolean com.ash.engine.host.AskPool.onAskThread()
+com.ash.engine.host.AskPool :: public com.ash.engine.host.AskPool(java.lang.String,int,int)
+com.ash.engine.host.AskPool :: public int com.ash.engine.host.AskPool.askThreads()
+com.ash.engine.host.AskPool :: public int com.ash.engine.host.AskPool.asksRunning()
+com.ash.engine.host.AskPool :: public java.util.concurrent.ExecutorService com.ash.engine.host.AskPool.opens()
+com.ash.engine.host.AskPool :: public void com.ash.engine.host.AskPool.close()
 com.ash.engine.host.Budget :: public com.ash.engine.MemoryBudget$Reservation com.ash.engine.host.Budget.reserve(long,java.lang.String) throws com.ash.engine.EngineException
 com.ash.engine.host.Budget :: public com.ash.engine.host.Budget(long)
 com.ash.engine.host.Budget :: public com.ash.engine.host.Budget(long,long,com.ash.engine.host.BudgetPool)
@@ -225,6 +235,7 @@ com.ash.engine.host.EngineFile$Limits :: public com.ash.engine.host.EngineFile$L
 com.ash.engine.host.EngineFile$Limits :: public com.ash.engine.host.EngineFile$Limits(long,int,int,int,int,java.util.Map<java.lang.String, java.lang.Integer>,int)
 com.ash.engine.host.EngineFile$Limits :: public com.ash.engine.host.EngineFile$Limits(long,int,int,int,int,java.util.Map<java.lang.String, java.lang.Integer>,int,int)
 com.ash.engine.host.EngineFile$Limits :: public com.ash.engine.host.EngineFile$Limits(long,int,int,int,int,java.util.Map<java.lang.String, java.lang.Integer>,int,int,double)
+com.ash.engine.host.EngineFile$Limits :: public com.ash.engine.host.EngineFile$Limits(long,int,int,int,int,java.util.Map<java.lang.String, java.lang.Integer>,int,int,double,int)
 com.ash.engine.host.EngineFile$Limits :: public double com.ash.engine.host.EngineFile$Limits.memoryShare()
 com.ash.engine.host.EngineFile$Limits :: public final boolean com.ash.engine.host.EngineFile$Limits.equals(java.lang.Object)
 com.ash.engine.host.EngineFile$Limits :: public final int com.ash.engine.host.EngineFile$Limits.hashCode()
@@ -234,12 +245,14 @@ com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFi
 com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFile$Limits.refusalTtlSeconds()
 com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFile$Limits.requestSeconds()
 com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFile$Limits.startTimeoutSeconds()
+com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFile$Limits.stuckRequests()
 com.ash.engine.host.EngineFile$Limits :: public int com.ash.engine.host.EngineFile$Limits.threads()
 com.ash.engine.host.EngineFile$Limits :: public java.time.Duration com.ash.engine.host.EngineFile$Limits.startTimeout()
 com.ash.engine.host.EngineFile$Limits :: public java.util.Map<java.lang.String, java.lang.Integer> com.ash.engine.host.EngineFile$Limits.concurrent()
 com.ash.engine.host.EngineFile$Limits :: public long com.ash.engine.host.EngineFile$Limits.memoryMb()
 com.ash.engine.host.EngineFile$Limits :: public static final int com.ash.engine.host.EngineFile$Limits.OPEN_WAIT_SECONDS
 com.ash.engine.host.EngineFile$Limits :: public static final int com.ash.engine.host.EngineFile$Limits.START_TIMEOUT_SECONDS
+com.ash.engine.host.EngineFile$Limits :: public static final int com.ash.engine.host.EngineFile$Limits.STUCK_REQUESTS
 com.ash.engine.host.EngineFile$NamedAsk :: public boolean com.ash.engine.host.EngineFile$NamedAsk.prepare()
 com.ash.engine.host.EngineFile$NamedAsk :: public com.ash.engine.host.EngineFile$NamedAsk(java.util.List<java.lang.String>,java.util.Map<java.lang.String, java.lang.Object>,java.util.Map<java.lang.String, java.lang.Object>,java.lang.String)
 com.ash.engine.host.EngineFile$NamedAsk :: public com.ash.engine.host.EngineFile$NamedAsk(java.util.List<java.lang.String>,java.util.Map<java.lang.String, java.lang.Object>,java.util.Map<java.lang.String, java.lang.Object>,java.lang.String,boolean)
@@ -311,6 +324,7 @@ com.ash.engine.host.EngineFile$Trigger :: public java.lang.String com.ash.engine
 com.ash.engine.host.EngineFile$Trigger :: public java.util.List<java.lang.String> com.ash.engine.host.EngineFile$Trigger.asks()
 com.ash.engine.host.EngineFile$Trigger :: public java.util.List<java.lang.String> com.ash.engine.host.EngineFile$Trigger.inputs()
 com.ash.engine.host.EngineInstance :: public <T> T com.ash.engine.host.EngineInstance.request(java.util.concurrent.Callable<T>) throws com.ash.engine.EngineException
+com.ash.engine.host.EngineInstance :: public <T> T com.ash.engine.host.EngineInstance.request(java.util.concurrent.Callable<T>,com.ash.engine.Control,java.lang.Runnable,java.util.function.Consumer<T>) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public <T> T com.ash.engine.host.EngineInstance.within(java.util.concurrent.Callable<T>) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public boolean com.ash.engine.host.EngineInstance.quarantined()
 com.ash.engine.host.EngineInstance :: public boolean com.ash.engine.host.EngineInstance.starting()
@@ -323,8 +337,10 @@ com.ash.engine.host.EngineInstance :: public com.ash.engine.Session com.ash.engi
 com.ash.engine.host.EngineInstance :: public com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance.phase()
 com.ash.engine.host.EngineInstance :: public com.ash.engine.host.EngineInstance(java.lang.String,com.ash.engine.Engine,java.lang.ClassLoader)
 com.ash.engine.host.EngineInstance :: public com.ash.engine.host.EngineInstance(java.lang.String,com.ash.engine.Engine,java.lang.ClassLoader,com.ash.engine.host.Lifecycles,java.time.Duration)
+com.ash.engine.host.EngineInstance :: public com.ash.engine.host.EngineInstance(java.lang.String,com.ash.engine.Engine,java.lang.ClassLoader,com.ash.engine.host.Lifecycles,java.time.Duration,com.ash.engine.host.AskPool)
 com.ash.engine.host.EngineInstance :: public int com.ash.engine.host.EngineInstance.inFlight()
 com.ash.engine.host.EngineInstance :: public java.lang.String com.ash.engine.host.EngineInstance.failure()
+com.ash.engine.host.EngineInstance :: public java.lang.String com.ash.engine.host.EngineInstance.id()
 com.ash.engine.host.EngineInstance :: public java.lang.String com.ash.engine.host.EngineInstance.suspendedBecause()
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.admit() throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.boot(com.ash.engine.EngineContext) throws com.ash.engine.EngineException
@@ -332,10 +348,12 @@ com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInst
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.failStart(java.lang.String)
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.init(com.ash.engine.EngineContext) throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.onQuarantine(java.lang.Runnable)
+com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.quarantine(java.lang.String,java.lang.String)
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.resume() throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.shutdown()
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.start() throws com.ash.engine.EngineException
 com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.suspend(java.lang.String,java.time.Duration,java.lang.Runnable) throws com.ash.engine.EngineException
+com.ash.engine.host.EngineInstance :: public void com.ash.engine.host.EngineInstance.watchdog(com.ash.engine.host.Watchdog,java.time.Duration,int)
 com.ash.engine.host.EngineInstance$Phase :: public static com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.valueOf(java.lang.String)
 com.ash.engine.host.EngineInstance$Phase :: public static com.ash.engine.host.EngineInstance$Phase[] com.ash.engine.host.EngineInstance$Phase.values()
 com.ash.engine.host.EngineInstance$Phase :: public static final com.ash.engine.host.EngineInstance$Phase com.ash.engine.host.EngineInstance$Phase.FAILED
@@ -651,6 +669,18 @@ com.ash.engine.host.StartChecks$Verdict :: public java.util.Optional<com.ash.eng
 com.ash.engine.host.Versions :: public static boolean com.ash.engine.host.Versions.compatible(java.lang.String,java.lang.String)
 com.ash.engine.host.Versions :: public static java.lang.String com.ash.engine.host.Versions.compared(java.lang.String)
 com.ash.engine.host.Versions :: public static java.lang.String com.ash.engine.host.Versions.majorMinor(java.lang.String)
+com.ash.engine.host.Watchdog :: public com.ash.engine.host.Watchdog()
+com.ash.engine.host.Watchdog :: public int com.ash.engine.host.Watchdog.watched()
+com.ash.engine.host.Watchdog :: public synchronized com.ash.engine.host.Watchdog$Ticket com.ash.engine.host.Watchdog.watch(com.ash.engine.host.EngineInstance,com.ash.engine.host.Watchdog$Handle,long,long,int)
+com.ash.engine.host.Watchdog :: public synchronized int com.ash.engine.host.Watchdog.stuck()
+com.ash.engine.host.Watchdog :: public synchronized java.util.List<java.lang.String> com.ash.engine.host.Watchdog.stuckWords()
+com.ash.engine.host.Watchdog :: public synchronized long com.ash.engine.host.Watchdog.overdueCount()
+com.ash.engine.host.Watchdog :: public synchronized long com.ash.engine.host.Watchdog.stuckCount()
+com.ash.engine.host.Watchdog :: public synchronized void com.ash.engine.host.Watchdog.forget(com.ash.engine.host.Watchdog$Ticket)
+com.ash.engine.host.Watchdog :: public synchronized void com.ash.engine.host.Watchdog.tick(long)
+com.ash.engine.host.Watchdog$Handle :: public abstract java.lang.String com.ash.engine.host.Watchdog$Handle.stack()
+com.ash.engine.host.Watchdog$Handle :: public abstract void com.ash.engine.host.Watchdog$Handle.interrupt()
+com.ash.engine.host.Watchdog$Handle :: public static com.ash.engine.host.Watchdog$Handle com.ash.engine.host.Watchdog$Handle.of(java.lang.Thread)
 com.ash.engine.host.process.JavaWorker :: public static final long com.ash.engine.host.process.JavaWorker.GRACE_MILLIS
 com.ash.engine.host.process.JavaWorker :: public static void com.ash.engine.host.process.JavaWorker.serve(com.ash.engine.host.process.JavaWorker$Handler) throws java.io.IOException
 com.ash.engine.host.process.JavaWorker$Handler :: public abstract byte[] com.ash.engine.host.process.JavaWorker$Handler.handle(java.lang.String,byte[],long) throws java.lang.Exception

@@ -519,6 +519,12 @@ public interface Control {
 
 An engine MUST call `check()` at least once per batch read and at least once per declared `cancel-latency` of work. [K]
 
+An interrupt is a cancellation: an engine MUST NOT swallow a thread interrupt, and MUST end a call whose thread is interrupted, as for a cancel,
+within the declared `cancel-latency`. [K] The host runs each request on a thread of the engine's own pool and leaves it at its deadline; it
+cancels the control, then interrupts the thread once (at the deadline plus the cancel latency). A request that is still running after that
+plus three times the cancel latency (at least 5 s) is *stuck*: the instance is DEGRADED ("a request did not stop"); `limits.stuck-requests`
+(default 2) stuck requests at once, or one stuck for 60 s, quarantine the instance (`ENG-5026`). (11.2)
+
 ### 5.4 `Workers` (engine API 0.1.1)
 
 ```java
@@ -1313,6 +1319,7 @@ public final class EngineException extends Exception {
 | `ENG-5023` | REFUSED | the engine is suspended (the words say "suspended" and why) |
 | `ENG-5024` | REFUSED | a view read after its lease ended: the version was unloaded while the answer was computed; ask again (18.2) |
 | `ENG-5025` | UNAVAILABLE | the snapshot is being prepared: its session is opening (7.2 rule 5); details `snapshot`, `since`, `stage`, `retry-after-seconds` |
+| `ENG-5026` | UNAVAILABLE | the instance is quarantined: requests that did not stop after cancel and interrupt (5.3); start it again |
 | `ENG-5027` | UNAVAILABLE | the instance is quarantined: an error of the virtual machine (out of memory) in one of its calls (7.3); start it again |
 | `ENG-5030` | UNAVAILABLE | the engine is not installed on this server |
 | `ENG-5031` | UNAVAILABLE | the engine is off (who, when, why) |
