@@ -1,7 +1,7 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Engine. Proprietary: see LICENSE. -->
 # Changelog
 
-## 0.1.2.1 (unreleased)
+## 0.1.2.1 (2026-12-03)
 
 The ask pool and the watchdog (i9c MK-2, Fable plan i9c-kernel-specs 2.1). Additive; `engine-api` is unchanged. The artefacts are 0.1.2.1 except `engine-api`, which stays 0.1.2 (the engine API version); import `engine-bom` 0.1.2.1 or pin the two separately.
 There is no separate v0.1.2 tag: 0.1.2.1 is the first release that carries the 0.1.2 content below.
@@ -19,7 +19,7 @@ What changes for an engine author: the kit gains the law `interrupt`, so an engi
 - Specification 5.3 (an interrupt is a cancellation), 11.2 (`ENG-5026`). Kit law `interrupt` (lifecycle group): an engine that swallows an
   interrupt fails with its own finding.
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-12-03; not tagged on its own, shipped inside 0.1.2.1)
 
 Answers off the heap (i9c, Fable plan i9c-kernel-specs 1.4). Additive; a 0.1.2 host runs engines built for 0.1.1 and 0.1 unchanged.
 

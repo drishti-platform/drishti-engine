@@ -18,14 +18,14 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.ash.engine</groupId>
   <artifactId>engine-bom</artifactId>
-  <version>0.1.2.1-SNAPSHOT</version>
+  <version>0.1.2.1</version>
   <packaging>pom</packaging>
   <name>Drishti Engine: the bill of materials (every module at the release version, engine-api at the API version)</name>
   <description>Import it in an engine's or a host's dependencyManagement (scope import) and name the modules without versions.</description>
 
   <dependencyManagement>
     <dependencies>
-      <dependency><groupId>com.ash.engine</groupId><artifactId>engine-api</artifactId><version>0.1.2-SNAPSHOT</version></dependency>
+      <dependency><groupId>com.ash.engine</groupId><artifactId>engine-api</artifactId><version>0.1.2</version></dependency>
       <dependency><groupId>com.ash.engine</groupId><artifactId>engine-host</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.ash.engine</groupId><artifactId>engine-inputs-files</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.ash.engine</groupId><artifactId>engine-cli</artifactId><version>${project.version}</version></dependency>
