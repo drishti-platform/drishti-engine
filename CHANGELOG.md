@@ -3,7 +3,9 @@
 
 ## 0.1.2.1 (unreleased)
 
-The ask pool and the watchdog (i9c MK-2, Fable plan i9c-kernel-specs 2.1). Additive; `engine-api` is unchanged.
+The ask pool and the watchdog (i9c MK-2, Fable plan i9c-kernel-specs 2.1). Additive; `engine-api` is unchanged. The artefacts are 0.1.2.1 except `engine-api`, which stays 0.1.2 (the engine API version); import `engine-bom` 0.1.2.1 or pin the two separately.
+There is no separate v0.1.2 tag: 0.1.2.1 is the first release that carries the 0.1.2 content below.
+What changes for an engine author: the kit gains the law `interrupt`, so an engine that passed kit 0.1.2 can fail kit 0.1.2.1.
 
 - `engine-host`: `AskPool` (two executors an instance, platform daemon threads `drishti-engine-<id>-ask-N` and `-open-N`, no queue: a full
   pool is `ENG-5001`); `EngineInstance` takes a pool and `request(call, control, onEnd, onLate)`: the call runs on an ask thread, the count

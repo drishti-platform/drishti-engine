@@ -20,7 +20,7 @@
   <artifactId>engine-bom</artifactId>
   <version>0.1.2.1-SNAPSHOT</version>
   <packaging>pom</packaging>
-  <name>Drishti Engine: the bill of materials (one version for every module)</name>
+  <name>Drishti Engine: the bill of materials (every module at the release version, engine-api at the API version)</name>
   <description>Import it in an engine's or a host's dependencyManagement (scope import) and name the modules without versions.</description>
 
   <dependencyManagement>

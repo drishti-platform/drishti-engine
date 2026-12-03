@@ -1088,7 +1088,7 @@ Normative for Drishti; another host MAY use the same schema.
 | `outputs.<name>` | | `enabled`, `serve: [protocol, flight]`, `live: true`, `store: { lake, table, mode }`, `access` |
 | `uses.<port>` | | `{ engine, output }` |
 | `access` | yes | `opens: [..]`, `visibility: <host rule>`, `isolation`: `per-viewer` or `shared` (8.6 rule 7). Default: `shared` when a certificate beside the JAR lists the `filter-equivalence` and `interleaving` laws, else `per-viewer`; `shared` without that certificate refuses the start |
-| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5), `start-timeout` (seconds or a duration such as `2m`, default 60: the bound of each lifecycle call, 7.1 rule 9), `memory-share` (a fraction of the heap in (0, 1]: the engine's floor in the engines pool, 8.5 rule 6; with it `memory-mb` is a ceiling, alone `memory-mb` is the slice) |
+| `limits` | | `memory-mb`, `threads`, `request-seconds`, `concurrent: { interactive, event, batch }`, `disk-gb` (the kept images' folder, 18 rule 8), `stuck-requests` (default 2, min 1: requests stuck at once that quarantine the instance, 5.3), `refusal-ttl-seconds`, `open-wait-seconds` (default 2: how long an interactive request waits for an opening session before `ENG-5025`, 7.2 rule 5), `start-timeout` (seconds or a duration such as `2m`, default 60: the bound of each lifecycle call, 7.1 rule 9), `memory-share` (a fraction of the heap in (0, 1]: the engine's floor in the engines pool, 8.5 rule 6; with it `memory-mb` is a ceiling, alone `memory-mb` is the slice) |
 | `placement` | | `roles`, `nodes`, `shards: { count }` |
 
 ### 9.2 JSON Schema (the value of `drishti.engines.<id>`)
@@ -1139,7 +1139,7 @@ Normative for Drishti; another host MAY use the same schema.
       "isolation": { "enum": ["per-viewer", "shared"] } } },
     "limits": { "type": "object", "additionalProperties": false, "properties": {
       "memory-mb": { "type": "integer", "minimum": 0 }, "threads": { "type": "integer", "minimum": 0 },
-      "request-seconds": { "type": "integer", "minimum": 1 }, "disk-gb": { "type": "integer", "minimum": 0 },
+      "request-seconds": { "type": "integer", "minimum": 1 }, "stuck-requests": { "type": "integer", "minimum": 1 }, "disk-gb": { "type": "integer", "minimum": 0 },
       "refusal-ttl-seconds": { "type": "integer", "minimum": 0 }, "open-wait-seconds": { "type": "integer", "minimum": 0 },
       "start-timeout": { "oneOf": [ { "type": "integer", "minimum": 1 }, { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" } ] },
       "memory-share": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },

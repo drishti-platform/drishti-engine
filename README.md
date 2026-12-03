@@ -40,7 +40,7 @@ Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)
 | `engine-cli` | `com.ash.engine.cli` | `engine run`: any engine JAR over a folder of JSONL files with no host; tables as JSONL, the answer and its stamp, an explanation and the workbook out. Also built as `engine-cli-<v>-cli.jar` | `engine-host`, `engine-inputs-files`, `tools-xlsx` |
 | `engine-sample` | `com.ash.sample.engines` | one JAR, two example engines built the way any engine is: `wmean` (the specification's worked example: explain, workbook, incremental, partition, what-if, progressive) and `group-totals` (read as the caller, grouped at the source, `force-fixed-order`); its kit cases under `tck/cases`; its kit and the drop-in tests run on the packaged JAR in this build | `engine-api`, `tools-xlsx` (both provided) |
 | `engine-guards` | | the repository's rules, as tests (below); not published | |
-| `engine-bom` | | one version for every module | |
+| `engine-bom` | | the versions of every module: 0.1.2.1, except `engine-api` (0.1.2, the engine API version) | |
 
 ## The kit
 

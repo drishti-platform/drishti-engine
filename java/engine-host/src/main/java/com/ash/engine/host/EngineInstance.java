@@ -531,9 +531,11 @@ public final class EngineInstance implements AutoCloseable {
             }
             if (failed != null) {
                 if (state.compareAndSet(RUNNING, DONE)) {
+                    beforeComplete.run();
                     result.completeExceptionally(failed);
                 }
             } else if (state.compareAndSet(RUNNING, DONE)) {
+                beforeComplete.run();
                 result.complete(value);
             } else {
                 try {
@@ -545,6 +547,9 @@ public final class EngineInstance implements AutoCloseable {
         }
     }
 
+    /** Test seam: runs between a task's winning compare-and-set and the completion of its future (the deadline tie). */
+    volatile Runnable beforeComplete = () -> { };
+
     private <T> T await(Task<T> task, Control control) throws EngineException {
         Instant deadline = control == null ? Instant.MAX : control.deadline();
         try {
@@ -555,7 +560,7 @@ public final class EngineInstance implements AutoCloseable {
             return task.result.get(Math.max(0, wait), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             if (!task.state.compareAndSet(Task.RUNNING, Task.ABANDONED)) {
-                return task.result.getNow(null);                       // it finished in the same instant
+                return finished(task);                                 // it finished in the same instant: its completion follows at once
             }
             cancel(control);
             hand(task, deadline);
@@ -568,18 +573,41 @@ public final class EngineInstance implements AutoCloseable {
             }
             throw new EngineException("ENG-5010", Kind.CANCELLED, "interrupted while the request ran");
         } catch (ExecutionException e) {
-            Throwable c = e.getCause();
-            if (c instanceof EngineException x) {
-                throw x;
-            }
-            if (c instanceof RuntimeException x) {
-                throw x;
-            }
-            if (c instanceof Error x) {
-                throw x;
-            }
-            throw new EngineException("ENG-9000", Kind.FAILED, id + " failed: " + c, Map.of(), c);
+            throw rethrow(e.getCause());
         }
+    }
+
+    /** The task won the compare-and-set: wait (blocking, interrupt remembered and restored) for its completion and unwrap it. */
+    private <T> T finished(Task<T> task) throws EngineException {
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    return task.result.get();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (ExecutionException e) {
+                    throw rethrow(e.getCause());
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private EngineException rethrow(Throwable c) throws EngineException {
+        if (c instanceof EngineException x) {
+            throw x;
+        }
+        if (c instanceof RuntimeException x) {
+            throw x;
+        }
+        if (c instanceof Error x) {
+            throw x;
+        }
+        throw new EngineException("ENG-9000", Kind.FAILED, id + " failed: " + c, Map.of(), c);
     }
 
     private static void cancel(Control control) {

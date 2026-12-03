@@ -234,6 +234,23 @@ class AskPoolTest {
         }
     }
 
+    @Test
+    void aTaskThatWinsTheTieAtTheDeadlineGivesItsAnswerOrItsEngineExceptionNeverNull() throws Exception {
+        EngineInstance i = running("tie", pool("tie", 2));
+        i.beforeComplete = () -> {
+            try {
+                Thread.sleep(300);                                    // the caller's wait ends while the future is not yet complete
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        assertThatThrownBy(() -> i.request(() -> {
+            throw new EngineException("ENG-5011", com.ash.engine.EngineException.Kind.TIMED_OUT, "engine's own deadline");
+        }, in(100), () -> { }, late -> { })).isInstanceOfSatisfying(EngineException.class, e -> assertThat(e.code()).isEqualTo("ENG-5011"));
+        assertThat(i.request(() -> "value", in(100), () -> { }, late -> { })).isEqualTo("value");
+        await(() -> i.inFlight() == 0);
+    }
+
     private static void await(java.util.function.BooleanSupplier ok) throws InterruptedException {
         long until = System.nanoTime() + 5_000_000_000L;
         while (!ok.getAsBoolean() && System.nanoTime() < until) {
