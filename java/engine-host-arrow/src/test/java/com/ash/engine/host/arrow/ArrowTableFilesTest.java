@@ -124,6 +124,40 @@ class ArrowTableFilesTest {
         public void groups(GroupScan scan, BatchSink sink) { throw new UnsupportedOperationException(); }
     }
 
+    /** One text column of 400-byte cells: a 65,536-row batch of it needs more than a call's 16 MB. */
+    record Wide(int count) implements InputTable {
+        static final String CELL = "w".repeat(396);
+        public String name() { return "wide"; }
+        public boolean present() { return true; }
+        public Set<String> columns() { return Set.of("t"); }
+        public String stamp() { return "s"; }
+        public long rows() { return count; }
+        public void scan(Scan scan, BatchSink sink) throws EngineException {
+            sink.batch(new Batch() {
+                public int rows() { return count; }
+                public String[] texts(String c) { String[] a = new String[count]; for (int k = 0; k < count; k++) { a[k] = CELL + String.format("%04d", k % 10_000); } return a; }
+                public long[] integers(String c) { throw new UnsupportedOperationException(); }
+                public double[] numbers(String c) { throw new UnsupportedOperationException(); }
+                public boolean[] flags(String c) { throw new UnsupportedOperationException(); }
+                public boolean isNull(String c, int k) { return false; }
+            });
+        }
+        public void vectors(VectorScan scan, VectorSink sink) { throw new UnsupportedOperationException(); }
+        public boolean offers(GroupScan scan) { return false; }
+        public void groups(GroupScan scan, BatchSink sink) { throw new UnsupportedOperationException(); }
+    }
+
+    @Test
+    void aWideTextColumnIsWrittenInSmallerBatchesAndReadsBackEqual() throws Exception {
+        List<ColumnSchema> one = List.of(ColumnSchema.of("t", "string", true));
+        Path f = work.resolve("wide.arrows");
+        assertThat(files.write(new Wide(65_536), one, f, 1_000_000, open()).rows()).isEqualTo(65_536);
+        Table t = files.read(f, schema(one), 1_000_000, open());
+        assertThat(t.rows()).isEqualTo(65_536);
+        assertThat(t.value("t", 65_535)).isEqualTo(Wide.CELL + String.format("%04d", 65_535 % 10_000));
+        assertThat(t.value("t", 0)).isEqualTo(Wide.CELL + "0000");
+    }
+
     private static TableSchema schema(List<ColumnSchema> cols) {
         return new TableSchema("out", cols, List.of(), List.of());
     }
@@ -168,6 +202,71 @@ class ArrowTableFilesTest {
             }
             assertThat(r.loadNextBatch()).isFalse();
         }
+    }
+
+    @Test
+    void twoReadsOfTheSameFileAtOnceDoNotCollide() throws Exception {
+        Path f = work.resolve("same.arrows");
+        plain(f, 3_000);
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            List<java.util.concurrent.Future<Integer>> all = new ArrayList<>();
+            for (int th = 0; th < 2; th++) {
+                all.add(ex.submit(() -> {
+                    int bad = 0;
+                    for (int r = 0; r < 50; r++) {
+                        Table t = files.read(f, schema(COLS), 100_000, open());
+                        if (t.rows() != 3_000) {
+                            bad++;
+                            continue;
+                        }
+                        for (int k = 0; k < 3_000; k += 7) {
+                            if (k % 5 != 0 && !Long.valueOf(k).equals(t.value("i", k))) {
+                                bad++;
+                            }
+                            if (k % 7 != 0 && !("t" + k + "\u00e9").equals(t.value("t", k))) {
+                                bad++;
+                            }
+                        }
+                    }
+                    return bad;
+                }));
+            }
+            for (var fu : all) {
+                assertThat(fu.get()).isZero();
+            }
+        } finally {
+            ex.shutdownNow();
+        }
+    }
+
+    @Test
+    void aBatchThatCanNeverFitItsAllocatorIsALimitInWordsNotBusy() throws Exception {
+        List<ColumnSchema> one = List.of(ColumnSchema.of("t", "string", true));
+        Path f = work.resolve("big.arrows");
+        Schema schema = new Schema(List.of(new Field("t", FieldType.nullable(ArrowType.Utf8.INSTANCE), null)));
+        byte[] cell = "x".repeat(400).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        try (BufferAllocator a = new RootAllocator(); VectorSchemaRoot r = VectorSchemaRoot.create(schema, a);
+                FileChannel ch = FileChannel.open(f, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                ArrowStreamWriter w = new ArrowStreamWriter(r, null, ch)) {
+            w.start();
+            VarCharVector v = (VarCharVector) r.getVector("t");
+            v.allocateNew();
+            for (int k = 0; k < 65_536; k++) {
+                v.setSafe(k, cell);                                  // about 26 MB in one batch, over the 16 MB limit
+            }
+            v.setValueCount(65_536);
+            r.setRowCount(65_536);
+            w.writeBatch();
+            w.end();
+        }
+        assertThatThrownBy(() -> files.read(f, schema(one), 1_000_000, open()))
+                .isInstanceOfSatisfying(EngineException.class, e -> {
+                    assertThat(e.kind()).isEqualTo(Kind.LIMIT);
+                    assertThat(e.code()).isEqualTo("ENG-7008");
+                    assertThat(e.detail()).doesNotContainKey("retry-after-seconds");
+                    assertThat(e.getMessage()).contains("65,536 rows");
+                });
     }
 
     @Test

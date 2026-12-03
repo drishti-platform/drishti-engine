@@ -121,17 +121,18 @@ final class TableFileReader {
             throw bad(what, "there is no such file (or it is a link)");
         }
         long limit = ArrowTableFiles.limit(schema.columns().size());
-        Path dir = in.resolveSibling(in.getFileName() + ".spill");
-        Path image = in.resolveSibling(in.getFileName() + ".image");
+        long n = host.nextRead();
+        Path dir = in.resolveSibling(in.getFileName() + "." + n + ".spill");
+        Path image = in.resolveSibling(in.getFileName() + "." + n + ".image");
         try (var held = host.budget().reserve(limit, what)) {
             try (BufferAllocator a = host.child(limit)) {
-                int rows = spill(in, dir, schema, maxRows, control, a, what);
+                int rows = spill(host, in, dir, schema, maxRows, control, a, what);
                 return image(host, dir, image, schema, rows, what);
             } finally {
                 remove(dir);
             }
         } catch (OutOfMemoryException e) {
-            throw ArrowTableFiles.busy(what, e);
+            throw host.memory(what, e, limit, true);
         }
     }
 
@@ -140,7 +141,7 @@ final class TableFileReader {
     }
 
     /** Reads every batch, appends each declared column's cells to its spill files; the rows read. */
-    private static int spill(Path in, Path dir, TableSchema schema, long maxRows, Control control, BufferAllocator a, String what)
+    private static int spill(ArrowTableFiles host, Path in, Path dir, TableSchema schema, long maxRows, Control control, BufferAllocator a, String what)
             throws EngineException {
         List<Spill> spills = new ArrayList<>();
         try (FileChannel ch = FileChannel.open(in, StandardOpenOption.READ);
@@ -181,7 +182,7 @@ final class TableFileReader {
             }
             return (int) rows;
         } catch (OutOfMemoryException e) {
-            throw ArrowTableFiles.busy(what, e);
+            throw host.memory(what, e, ArrowTableFiles.limit(schema.columns().size()), true);
         } catch (IOException | RuntimeException e) {
             if (e instanceof RuntimeException r && r.getCause() instanceof EngineException ee) {
                 throw ee;

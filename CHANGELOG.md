@@ -26,7 +26,12 @@ that wants Arrow files asks the host (`context.tableFiles()`); it never links Ar
 - Guards: only `engine-host-arrow` may name Arrow; its surface baseline; `api-since.txt` gains `TableFiles`, `EngineContext.tableFiles`,
   `Worker$Progress` at 0.1.3.
 - Specification 5.4 rule 6, 5.5 (new), 11.2 (`ENG-7006` to `ENG-7010`), 17.5 rule 1.
-- Not in this lane: compressed table files (refused in words), list columns, mapped-byte accounting of a read result in `AnswerCache`.
+- Gate fixes: two reads of one file at once no longer share a spill folder or image (a number in each name); a record batch (read) or one
+  row (write) over a call's limit is `ENG-7008` LIMIT in words, not `ENG-7007` "ask again" (a write first halves its batch); the
+  table-file reservation is documented as direct memory on the budget the host names (not a heap slice).
+- Deferred to 0.1.4: E8c (demote small answers evicted for bytes into the spill) and the bounds Fable listed (E-L1 to E-L6).
+- Not in this lane: compressed table files (refused in words), list columns; a read result is counted when an answer that carries it is
+  kept; one that is not kept is not bounded (0.1.4).
 
 ## 0.1.2.1 (2026-12-03)
 

@@ -598,8 +598,11 @@ the kit's `links closed`, and one that bundles it fails the scan).
    truncated file or one that is not Arrow is `ENG-7009`, never a `RuntimeException`; more rows than `maxRows` is `ENG-7008`. The result
    is a `Table` that says `inPlace()`: its cells are the host's memory, written to a host image file and read in place (13 rule 6, 18 rule 9).
 5. **Memory.** Each call takes a child allocator of the host's one capped parent, named `engine-<instance id>-tablefile` and limited to
-   `max(16 MB, 65,536 x columns x 64)`, and holds a reservation of that size on the instance's budget for the length of the call (`ENG-5002`
-   when it cannot be given; the engine stays usable). The engine reserves nothing for the frame. A parent over its cap is `ENG-7007`
+   `max(16 MB, 65,536 x columns x 64)`, and holds a reservation of that size on the budget the host names for table files for the length of the call (`ENG-5002`
+   when it cannot be given; the engine stays usable). The bytes are Arrow's direct memory, outside the heap: a host whose instance budgets are
+   heap gives a budget of its direct memory, not the heap slice. A record batch (read) or a row (write) that needs more than the call's
+   limit is `ENG-7008` (LIMIT) in words, never `ENG-7007`; a write that hits the limit first writes smaller batches (the format allows fewer
+   than 65,536 rows). The engine reserves nothing for the frame. A parent over its cap is `ENG-7007`
    (UNAVAILABLE, `retry-after-seconds`), never a larger limit. A call leaves nothing allocated and its reservation returned.
 6. A host without table files gives `TableFiles.NONE`: an engine that needs them refuses `init` in words and is off on that host. The
    kit's check `table files` (lifecycle group; for an engine whose descriptor says `api` 0.1.3 or later) boots it once on a context
@@ -1376,7 +1379,7 @@ public final class EngineException extends Exception {
 | `ENG-7004` | UNAVAILABLE | the sandbox or mode a worker asks for is not offered on this node (the strict sandbox is Linux only; fork is not offered on Windows): that worker is off in words, others run on |
 | `ENG-7005` | UNAVAILABLE | the host has no worker seam (`Workers.NONE`): it starts no worker processes (5.4 rule 5) |
 | `ENG-7006` | UNAVAILABLE | the host writes no table files (`TableFiles.NONE`): the engine that needs them is off on this host (5.5 rule 6) |
-| `ENG-7007` | UNAVAILABLE | the host's table-file memory is full, or the table needs more than a call's share: ask again (5.5 rule 5) |
+| `ENG-7007` | UNAVAILABLE | the host's one table-file memory parent is full: ask again (5.5 rule 5) |
 | `ENG-7008` | LIMIT | a table file holds, or a table has, more rows than the call allowed (5.5 rules 3 and 4) |
 | `ENG-7009` | FAILED | a table file cannot be read as the table asked: not an uncompressed Arrow stream, truncated, a column missing or of another type (5.5 rule 4) |
 | `ENG-7010` | FAILED | a table cannot be written as a table file (a list column, a duplicate column name, an unwritable file), or the file is not under the work folder (5.5 rule 2) |

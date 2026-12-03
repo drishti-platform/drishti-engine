@@ -60,7 +60,7 @@ import org.apache.arrow.vector.types.pojo.Schema;
  * The host's {@link TableFiles} over the official Arrow Java IPC writer and reader (engine API 0.1.3; specification 5.4). A thin wrapper:
  * the format is Arrow's own stream, uncompressed, one record batch of at most {@link #BATCH_ROWS} rows; TEXT utf8, INTEGER int64, NUMBER
  * float64, FLAG bool, every field nullable. Each call takes a child allocator named {@code engine-<id>-tablefile} from the host's one
- * capped parent ({@link Root}), limited to {@link #limit} and held as a reservation of that size on the instance's budget for the length
+ * capped parent ({@link Root}), limited to {@link #limit} and held as a reservation of that size on the budget the host names for table files (direct memory, not the heap) for the length
  * of the call; an allocator that is over its cap is {@code ENG-7007} (busy, ask again), never a larger limit. A file is read and written
  * only under the instance's work folder. Codes: {@code ENG-7006} none here ({@link TableFiles#NONE}), {@code ENG-7007} memory busy,
  * {@code ENG-7008} more rows than asked, {@code ENG-7009} a file that cannot be read as the table, {@code ENG-7010} a table that cannot
@@ -106,9 +106,11 @@ public final class ArrowTableFiles implements TableFiles {
     private final String name;
     private final Allocators allocators;
     private final KeptImages.Mapper mapper;
+    private final java.util.concurrent.atomic.AtomicLong reads = new java.util.concurrent.atomic.AtomicLong();
 
     /**
-     * @param budget the instance's budget: each call holds its allocator limit on it
+     * @param budget the budget the host names for table files: each call holds its allocator limit on it. The bytes are Arrow's direct
+     *        memory, outside the heap: a host whose instance budgets are heap gives a budget of its direct memory, not the heap slice
      * @param workDir the instance's work folder: the only place a file is written or read
      * @param instanceId the instance's id, in the allocator's name
      */
@@ -145,6 +147,28 @@ public final class ArrowTableFiles implements TableFiles {
 
     static EngineException refused(String what, String words) {
         return new EngineException("ENG-7010", Kind.FAILED, what + ": " + words);
+    }
+
+    /** A number for one read: the names of its spill folder and image, so two reads of one file never share them. */
+    long nextRead() {
+        return reads.incrementAndGet();
+    }
+
+    /**
+     * The words for an allocator that said no. When the call's own limit was what failed, no waiting helps: LIMIT, in words;
+     * when the host's one parent was full, UNAVAILABLE: ask again.
+     */
+    EngineException memory(String what, OutOfMemoryException e, long limit, boolean reading) {
+        if (ownLimit(e)) {
+            return new EngineException("ENG-7008", Kind.LIMIT, what + ": a record batch needs more than " + (limit >> 20)
+                    + " MB, the most one call may hold for this table; " + (reading ? "write the file in batches of at most 65,536 rows with fewer bytes each"
+                            : "one row needs more than that"));
+        }
+        return busy(what, e);
+    }
+
+    private boolean ownLimit(OutOfMemoryException e) {
+        return e.getOutcomeDetails().map(d -> d.getFailedAllocator()).map(f -> f != null && name.equals(f.getName())).orElse(false);
     }
 
     static EngineException busy(String what, OutOfMemoryException e) {
@@ -226,25 +250,37 @@ public final class ArrowTableFiles implements TableFiles {
             List<String> names = columns.stream().map(ColumnSchema::name).toList();
             table.scan(new Scan(names, Filter.ALL, BATCH_ROWS), batch -> {
                 check(control);
-                for (int from = 0; from < batch.rows(); from += BATCH_ROWS) {
-                    int n = Math.min(BATCH_ROWS, batch.rows() - from);
-                    rows[0] += n;
-                    if (rows[0] > maxRows) {
+                int step = BATCH_ROWS;
+                for (int from = 0; from < batch.rows();) {
+                    int n = Math.min(step, batch.rows() - from);
+                    if (rows[0] + n > maxRows) {
                         throw tooMany(what, maxRows);
                     }
-                    fill(root, columns, batch, from, n);
                     try {
+                        fill(root, columns, batch, from, n);
                         w.writeBatch();
                     } catch (IOException e) {
                         throw refused(what, "the file could not be written (" + e.getMessage() + ")");
+                    } catch (OutOfMemoryException e) {
+                        if (!ownLimit(e)) {
+                            throw e;
+                        }
+                        if (n == 1) {
+                            throw memory(what, e, limit(columns.size()), false);
+                        }
+                        root.clear();                                      // a smaller batch: the format allows fewer than 65,536 rows
+                        step = Math.max(1, n / 2);
+                        continue;
                     }
+                    rows[0] += n;
+                    from += n;
                     check(control);
                 }
             });
             w.end();
             ok = true;
         } catch (OutOfMemoryException e) {
-            throw busy(what, e);
+            throw memory(what, e, limit(columns.size()), false);
         } catch (IOException e) {
             throw refused(what, "the file could not be written (" + e.getMessage() + ")");
         } finally {
