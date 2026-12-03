@@ -142,10 +142,11 @@ public final class ImageFile {
             if (size >= Integer.MAX_VALUE) {
                 throw new IOException("the image " + file.getFileName() + " holds " + size + " bytes: a whole mapping is under 2 GB");
             }
-            Map<String, Object> header = header(ch, size, accept);
-            if (header == null) {
+            Head head = header(ch, size, accept);
+            if (head == null) {
                 return null;
             }
+            Map<String, Object> header = head.header();
             KeptImages.Region r = mapper.map(ch, 0, size);
             List<KeptImages.Region> regions = List.of(r);
             try {
@@ -153,7 +154,7 @@ public final class ImageFile {
                 Map<String, Part> parts = new LinkedHashMap<>();
                 Map<String, List<ByteBuffer>> pieces = new LinkedHashMap<>();
                 for (Object o : (List<?>) header.get("parts")) {
-                    Part p = part((Map<?, ?>) o, size);
+                    Part p = part((Map<?, ?>) o, size, head.at());
                     if (!"bytes".equals(p.kind())) {
                         throw new IOException("the part " + p.name() + " is " + p.kind() + ": a whole mapping offers bytes parts only");
                     }
@@ -173,14 +174,15 @@ public final class ImageFile {
         List<KeptImages.Region> regions = new ArrayList<>();
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ)) {
             long size = ch.size();
-            Map<String, Object> header = header(ch, size, accept);
-            if (header == null) {
+            Head head = header(ch, size, accept);
+            if (head == null) {
                 return null;
             }
+            Map<String, Object> header = head.header();
             Map<String, Part> parts = new LinkedHashMap<>();
             Map<String, List<ByteBuffer>> pieces = new LinkedHashMap<>();
             for (Object o : (List<?>) header.get("parts")) {
-                Part p = part((Map<?, ?>) o, size);
+                Part p = part((Map<?, ?>) o, size, head.at());
                 parts.put(p.name(), p);
                 pieces.put(p.name(), map(ch, mapper, p, pieceBytes, regions));
             }
@@ -192,7 +194,10 @@ public final class ImageFile {
     }
 
     /** The header of the image in {@code ch} when it is of this form and {@code accept} takes it; null otherwise. */
-    private static Map<String, Object> header(FileChannel ch, long size, Predicate<Map<String, Object>> accept) throws IOException {
+    private record Head(Map<String, Object> header, long at) {
+    }
+
+    private static Head header(FileChannel ch, long size, Predicate<Map<String, Object>> accept) throws IOException {
         if (size < 24) {
             return null;
         }
@@ -214,13 +219,13 @@ public final class ImageFile {
             // read the whole header
         }
         Map<String, Object> header = StrictYaml.readMap(new String(hb.array(), StandardCharsets.UTF_8));
-        return accept.test(header) ? header : null;
+        return accept.test(header) ? new Head(header, at) : null;
     }
 
-    private static Part part(Map<?, ?> m, long size) throws IOException {
+    private static Part part(Map<?, ?> m, long size, long at) throws IOException {
         Part p = new Part(String.valueOf(m.get("name")), String.valueOf(m.get("kind")), ((Number) m.get("rows")).intValue(),
                 ((Number) m.get("width")).intValue(), ((Number) m.get("offset")).longValue(), ((Number) m.get("length")).longValue());
-        if (p.offset() < ALIGN || p.length() < 0 || p.offset() + p.length() > size) {
+        if (p.offset() < ALIGN || p.length() < 0 || p.offset() + p.length() > at) {
             throw new IOException("the part " + p.name() + " lies outside the file");
         }
         return p;

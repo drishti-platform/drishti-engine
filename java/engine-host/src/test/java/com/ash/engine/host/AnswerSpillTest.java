@@ -72,7 +72,8 @@ class AnswerSpillTest {
         AnswerFilesRoundTripTest.assertSame(a.tables().get(0), k.tables().get(0));
         assertThat(spill.keep(k)).as("already spilled").isSameAs(k);
         assertThat(spill.keep(a)).as("a name is not reused while its file exists").isSameAs(a);
-        assertThat(AnswerCache.weigh(k)).isEqualTo(64 + 64 + 512 + 96L * a.tables().get(0).schema().columns().size());
+        assertThat(AnswerCache.weigh(k)).isEqualTo(64 + 64 + 512 + 96L * a.tables().get(0).schema().columns().size()
+                + ((AnswerFiles.MappedTable) k.tables().get(0)).heapBytes());
     }
 
     @Test

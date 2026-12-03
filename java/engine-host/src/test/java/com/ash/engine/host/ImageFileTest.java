@@ -181,4 +181,26 @@ class ImageFileTest {
         assertThatThrownBy(() -> ImageFile.openWhole(f, KeptImages.Mapper.JDK, h -> true)).isInstanceOf(java.io.IOException.class)
                 .hasMessageContaining("2 GB");
     }
+
+    /** A part that ends inside the header is a part outside the data: refused by the kept images and the whole mappings alike. */
+    @Test
+    void aPartReachingIntoTheHeaderIsRefusedByBothOpeners(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("p.ans");
+        ImageFile.write(f, Map.of("kind", "answer"), w -> w.bytes("a", ByteBuffer.wrap(new byte[100])), false);
+        byte[] all = java.nio.file.Files.readAllBytes(f);
+        ByteBuffer head = ByteBuffer.wrap(all).order(ByteOrder.LITTLE_ENDIAN);
+        long at = head.getLong(8);
+        String text = new String(all, (int) at, all.length - (int) at, StandardCharsets.UTF_8);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(length\"?\\s*:\\s*)(\\d+)").matcher(text);
+        assertThat(m.find()).isTrue();
+        String patched = m.replaceFirst("$1" + (at - 64 + 4));            // ends 4 bytes into the header, still inside the file
+        byte[] hb = patched.getBytes(StandardCharsets.UTF_8);
+        ByteBuffer out = ByteBuffer.allocate((int) at + hb.length).order(ByteOrder.LITTLE_ENDIAN);
+        out.put(all, 0, (int) at).put(hb);
+        out.putLong(16, hb.length);
+        java.nio.file.Files.write(f, out.array());
+        assertThatThrownBy(() -> ImageFile.openWhole(f, KeptImages.Mapper.JDK, h -> true)).isInstanceOf(java.io.IOException.class);
+        assertThatThrownBy(() -> ImageFile.open(f, KeptImages.Mapper.JDK, h -> true, ImageFile.PIECE_BYTES))
+                .isInstanceOf(java.io.IOException.class);
+    }
 }

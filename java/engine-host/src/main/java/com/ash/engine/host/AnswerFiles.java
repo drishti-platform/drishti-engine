@@ -271,6 +271,20 @@ public final class AnswerFiles {
         private final Map<String, Col> cols = new HashMap<>();
         private final Columns columns;
 
+        /** The heap the decoded dictionaries hold, weighed as a heap text is: 16 + (40 + length) a string; 0 without dictionary columns. */
+        long heapBytes() {
+            long b = 0;
+            for (Col c : cols.values()) {
+                if (c.dictionary != null) {
+                    b += 16;
+                    for (String d : c.dictionary) {
+                        b += 40L + d.length();
+                    }
+                }
+            }
+            return b;
+        }
+
         MappedTable(TableSchema schema, int rows, Path file, long fileBytes, ImageFile.Mapped m, int index) {
             this.schema = schema;
             this.rows = rows;

@@ -120,8 +120,17 @@ public final class AnswerCache {
 
     private void fire(List<Kept> left) {
         Consumer<Kept> h = onEvict;
+        boolean warned = false;
         for (Kept k : left) {
-            h.accept(k);
+            try {
+                h.accept(k);
+            } catch (RuntimeException e) {                              // a host's hook must not skip the other files or fail a put
+                if (!warned) {
+                    warned = true;
+                    java.util.logging.Logger.getLogger(AnswerCache.class.getName())
+                            .log(java.util.logging.Level.WARNING, "the eviction hook failed: " + e, e);
+                }
+            }
         }
     }
 
@@ -151,6 +160,9 @@ public final class AnswerCache {
         String key = a.stamp().text();
         Kept have = map.get(key);
         if (have != null) {
+            if (have.answer != a && AnswerSpill.spilled(a) && !sharesATable(have.answer, a)) {
+                left.add(new Kept(a, engine, snapshot, 0));             // the loser's file goes (fired after the monitor)
+            }
             return have;
         }
         Kept k = new Kept(a, engine, snapshot, weigh(a) + key.length() * 2L + 160);
@@ -168,6 +180,17 @@ public final class AnswerCache {
         }
         trim(left);
         return k;
+    }
+
+    private static boolean sharesATable(Answer x, Answer y) {
+        for (Table t : y.tables()) {
+            for (Table u : x.tables()) {
+                if (t == u) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Counts {@code delta} more bytes for a kept answer (a value derived from it was added); trims when over the maximum. */
@@ -325,7 +348,7 @@ public final class AnswerCache {
             int rows = t.rows();
             b += 64;
             if (t.inPlace()) {                                          // read from a mapped file: only the handles are on the heap
-                b += 512 + 96L * t.schema().columns().size();
+                b += 512 + 96L * t.schema().columns().size() + (t instanceof AnswerFiles.MappedTable m ? m.heapBytes() : 0);
                 continue;
             }
             for (ColumnSchema c : t.schema().columns()) {

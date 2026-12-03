@@ -14,6 +14,7 @@ Answers off the heap (i9c, Fable plan i9c-kernel-specs 1.4). Additive; a 0.1.2 h
   entries (`MAX_MAPPED_ENTRIES` 16,384), and reports every entry that leaves through `onEvict`; `ImageFile.openWhole` maps a file once and
   `ImageFile.write(..., durable)` can skip the final force.
 - Specification 13 rule 6 and 18 rule 9.
+- Hosts must give `AnswerSpill` `KeptImages.Mapper.JDK`, never `HostedEngine::map` (its shared arena is released only by `closeArena`, so no answer mapping would ever be unmapped); the mapper's region must be released by the garbage collector.
 
 ## 0.1.1 (2026-12-02)
 
