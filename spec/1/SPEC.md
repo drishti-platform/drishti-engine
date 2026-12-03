@@ -1380,7 +1380,7 @@ public final class EngineException extends Exception {
 | `ENG-7005` | UNAVAILABLE | the host has no worker seam (`Workers.NONE`): it starts no worker processes (5.4 rule 5) |
 | `ENG-7006` | UNAVAILABLE | the host writes no table files (`TableFiles.NONE`): the engine that needs them is off on this host (5.5 rule 6) |
 | `ENG-7007` | UNAVAILABLE | the host's one table-file memory parent is full: ask again (5.5 rule 5) |
-| `ENG-7008` | LIMIT | a table file holds, or a table has, more rows than the call allowed (5.5 rules 3 and 4) |
+| `ENG-7008` | LIMIT | a table file holds, or a table has, more rows than the call allowed (5.5 rules 3 and 4), or one record batch or row needs more than the call's memory limit (5.5 rule 5) |
 | `ENG-7009` | FAILED | a table file cannot be read as the table asked: not an uncompressed Arrow stream, truncated, a column missing or of another type (5.5 rule 4) |
 | `ENG-7010` | FAILED | a table cannot be written as a table file (a list column, a duplicate column name, an unwritable file), or the file is not under the work folder (5.5 rule 2) |
 | `ENG-9000` | FAILED | the engine threw something else |
