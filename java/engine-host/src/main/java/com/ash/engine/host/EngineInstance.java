@@ -637,7 +637,7 @@ public final class EngineInstance implements AutoCloseable {
         if (w == null || t == null || deadline == null || deadline == Instant.MAX) {
             return;
         }
-        Watchdog.Ticket ticket = w.watch(this, Watchdog.Handle.of(t), deadline.toEpochMilli(), cancelLatencyMillis, stuckLimit);
+        Watchdog.Ticket ticket = w.watch(this, Watchdog.Handle.of(t), deadline.toEpochMilli(), cancelLatencyMillis, stuckLimit, () -> task.ended);
         task.ticket = ticket;
         if (task.ended) {
             w.forget(ticket);

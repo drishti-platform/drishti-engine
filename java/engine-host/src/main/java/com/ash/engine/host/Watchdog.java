@@ -72,12 +72,15 @@ public final class Watchdog {
         private final long deadline;
         private final long latency;
         private final int stuckLimit;
+        private final java.util.function.BooleanSupplier ended;
         private boolean interrupted;
         private long stuckSince = -1;
         private String stack;
 
-        private Ticket(EngineInstance instance, Handle thread, long deadline, long latency, int stuckLimit) {
+        private Ticket(EngineInstance instance, Handle thread, long deadline, long latency, int stuckLimit,
+                       java.util.function.BooleanSupplier ended) {
             this.instance = instance;
+            this.ended = ended;
             this.thread = thread;
             this.deadline = deadline;
             this.latency = Math.max(0, latency);
@@ -97,11 +100,20 @@ public final class Watchdog {
      * Watches a task of {@code instance} that ran past {@code deadlineMillis} (epoch millis), on {@code thread}; {@code latency} is the
      * engine's cancel latency, {@code stuckLimit} the instance's {@code limits.stuck-requests}. Null for a deadline that is never.
      */
-    public synchronized Ticket watch(EngineInstance instance, Handle thread, long deadlineMillis, long latencyMillis, int stuckLimit) {
+    public Ticket watch(EngineInstance instance, Handle thread, long deadlineMillis, long latencyMillis, int stuckLimit) {
+        return watch(instance, thread, deadlineMillis, latencyMillis, stuckLimit, () -> false);
+    }
+
+    /**
+     * As above; {@code ended} says whether the task has ended: {@link #tick} drops (and never interrupts) a ticket whose task ended, so a
+     * thread that went on to another request is not interrupted in the window before {@link #forget}.
+     */
+    public synchronized Ticket watch(EngineInstance instance, Handle thread, long deadlineMillis, long latencyMillis, int stuckLimit,
+                                     java.util.function.BooleanSupplier ended) {
         if (deadlineMillis == Long.MAX_VALUE) {
             return null;
         }
-        Ticket t = new Ticket(instance, thread, deadlineMillis, latencyMillis, stuckLimit);
+        Ticket t = new Ticket(instance, thread, deadlineMillis, latencyMillis, stuckLimit, ended == null ? () -> false : ended);
         tickets.put(t, Boolean.TRUE);
         return t;
     }
@@ -114,9 +126,23 @@ public final class Watchdog {
     }
 
     /** One step at {@code nowMillis}: each row of the table once per task, then the instance's verdicts. */
-    public synchronized void tick(long nowMillis) {
+    public void tick(long nowMillis) {
+        List<Runnable> after = tickLocked(nowMillis);
+        for (Runnable r : after) {
+            r.run();                                                   // the instance's hook (the host abandons sessions, purges): no monitor of ours held
+        }
+    }
+
+    private synchronized List<Runnable> tickLocked(long nowMillis) {
+        List<Runnable> after = new ArrayList<>();
         List<EngineInstance> touched = new ArrayList<>();
         for (Ticket t : tickets.keySet()) {
+            if (t.ended.getAsBoolean()) {
+                if (tickets.remove(t) != null) {
+                    refresh(t.instance);                               // its task ended: never touch its thread (it may run another request)
+                }
+                continue;
+            }
             long late = nowMillis - t.deadline;
             if (!t.interrupted && late >= t.latency) {
                 t.interrupted = true;
@@ -156,13 +182,15 @@ public final class Watchdog {
             if (stuck > 0) {
                 i.stuckWords("a request did not stop");
                 if (stuck >= limit || long60) {
-                    i.quarantine("ENG-5026", stuck + " request" + (stuck == 1 ? "" : "s") + " did not stop after cancel and interrupt: quarantined; start it again\n"
-                            + words(i));
+                    String text = stuck + " request" + (stuck == 1 ? "" : "s") + " did not stop after cancel and interrupt: quarantined; start it again\n"
+                            + words(i);
+                    after.add(() -> i.quarantine("ENG-5026", text));
                 }
             } else {
                 i.stuckWords(null);
             }
         }
+        return after;
     }
 
     private void refresh(EngineInstance i) {

@@ -170,4 +170,43 @@ class WatchdogTest {
         assertThat(t.interrupts.get()).isZero();
         assertThat(i.health().state()).isEqualTo(Health.State.UP);
     }
+
+    @Test
+    void theQuarantineHookRunsOutsideTheWatchdogsMonitor() throws Exception {
+        Watchdog w = new Watchdog();
+        EngineInstance i = running("hook");
+        java.util.concurrent.atomic.AtomicBoolean other = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean reachedWhileHookRan = new java.util.concurrent.atomic.AtomicBoolean();
+        Watchdog.Ticket t = w.watch(i, new Fake(), D, LATENCY, 1);
+        i.onQuarantine(() -> {
+            Thread x = Thread.ofPlatform().daemon(true).start(() -> {      // an ask thread ending: forget takes the monitor
+                w.forget(t);
+                other.set(true);
+            });
+            try {
+                x.join(2_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            reachedWhileHookRan.set(other.get());
+        });
+        w.tick(D + 5_000);
+        assertThat(i.quarantined()).isTrue();
+        assertThat(reachedWhileHookRan.get()).as("another thread reached the watchdog while the hook ran").isTrue();
+    }
+
+    @Test
+    void aTicketWhoseTaskEndedIsDroppedAndNeverInterrupted() throws Exception {
+        Watchdog w = new Watchdog();
+        EngineInstance i = running("ended");
+        Fake f = new Fake();
+        w.watch(i, f, D, 0, 2, () -> true);                                   // zero latency: due at the deadline, but the task ended
+        w.tick(D);
+        assertThat(f.interrupts.get()).isZero();
+        assertThat(w.watched()).isZero();
+        Fake g = new Fake();
+        w.watch(i, g, D, 0, 2, () -> false);
+        w.tick(D);
+        assertThat(g.interrupts.get()).isEqualTo(1);
+    }
 }
