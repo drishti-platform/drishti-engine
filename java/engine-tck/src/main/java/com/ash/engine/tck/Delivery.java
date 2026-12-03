@@ -207,6 +207,11 @@ public final class Delivery {
             return null;
         }
         Map.Entry<String, String> first = unresolved.entrySet().iterator().next();
+        if (first.getKey().startsWith("org/apache/arrow/")) {
+            return unresolved.size() + " class reference(s) resolve nowhere; the first: " + first.getKey().replace('/', '.') + " from "
+                    + first.getValue().replace('/', '.') + ". Arrow is the host's, not an engine's: write and read table files through "
+                    + "EngineContext.tableFiles() (engine API 0.1.3), and bundle no Arrow class";
+        }
         return unresolved.size() + " class reference(s) resolve nowhere (not in the JAR, the platform packages or the JDK); the first: "
                 + first.getKey().replace('/', '.') + " from " + first.getValue().replace('/', '.');
     }
@@ -352,6 +357,18 @@ public final class Delivery {
     }
 
     /** The scan of classes found on a class path (the harness, before a JAR exists): {@code path} is a classes folder. */
+    /** The {@code links closed} finding for a folder of classes against {@code host} (null: closed); for the kit's own tests. */
+    static String linksOfFolder(Path classes, ClassLoader host) throws IOException {
+        Map<String, ClassFiles.Info> infos = new TreeMap<>();
+        try (var s = java.nio.file.Files.walk(classes)) {
+            for (Path p : s.filter(x -> x.toString().endsWith(".class")).toList()) {
+                ClassFiles.Info info = ClassFiles.read(java.nio.file.Files.readAllBytes(p));
+                infos.put(info.name(), info);
+            }
+        }
+        return links(infos, host);
+    }
+
     public static List<Result> scanFolder(Path classes) throws IOException {
         Map<String, ClassFiles.Info> infos = new TreeMap<>();
         try (var s = java.nio.file.Files.walk(classes)) {

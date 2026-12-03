@@ -60,6 +60,9 @@ final class Lifecycle {
             EngineInstance inst = new EngineInstance(d.id() + "-1", engine, Thread.currentThread().getContextClassLoader());
             out.add(Result.of(GROUP, s, "legal transitions", transitions(inst, o), null));
             out.add(Result.of(GROUP, s, "no worker seam is words", noSeam(host, o), null));
+            if (usesApi013(d)) {
+                out.add(Result.of(GROUP, s, "no table files is words", noTableFiles(host, o), null));
+            }
             // a second instance, running, for the suspend and resume law
             Engine second = host.within(() -> host.subject().create());
             EngineInstance run = new EngineInstance(d.id() + "-2", second, Thread.currentThread().getContextClassLoader());
@@ -107,17 +110,34 @@ final class Lifecycle {
      * anything else. Null when it holds.
      */
     private static String noSeam(KitHost host, KitHost.Opened o) {
+        return boots(host, withoutWorkers(o.context()), "worker seam", "-3");
+    }
+
+    /**
+     * The law {@code table files} (specification 5.4, engine API 0.1.3), for an engine whose descriptor says {@code api} 0.1.3 or later: on a
+     * host whose {@code tableFiles()} is {@link com.ash.engine.TableFiles#NONE} the engine starts, or refuses its init or start in words (an
+     * {@code EngineException}, typically {@code ENG-7006}); it never throws a {@link LinkageError} or any other runtime exception.
+     */
+    private static String noTableFiles(KitHost host, KitHost.Opened o) {
+        return boots(host, withoutTableFiles(o.context()), "table files", "-4");
+    }
+
+    /** True when the descriptor's {@code api} is 0.1.3 or later (a host of 0.1.2 would not run it). */
+    private static boolean usesApi013(Descriptor d) {
+        return d.api() != null && !com.ash.engine.host.Versions.compatible("0.1.2", d.api());
+    }
+
+    private static String boots(KitHost host, EngineContext none, String missing, String suffix) {
         Descriptor d = host.descriptor();
-        EngineContext none = withoutWorkers(o.context());
         try {
             Engine e = host.within(() -> host.subject().create());
-            EngineInstance i = new EngineInstance(d.id() + "-3", e, Thread.currentThread().getContextClassLoader());
+            EngineInstance i = new EngineInstance(d.id() + suffix, e, Thread.currentThread().getContextClassLoader());
             try {
                 i.init(none);
                 i.start();
                 return null;
             } catch (EngineException x) {
-                return "ENG-9000".equals(x.code()) ? "without a worker seam the engine threw instead of refusing in words: " + x.getMessage() : null;
+                return "ENG-9000".equals(x.code()) ? "without a " + missing + " the engine threw instead of refusing in words: " + x.getMessage() : null;
             } finally {
                 i.shutdown();
             }
@@ -128,6 +148,15 @@ final class Lifecycle {
 
     /** The context {@code c} with no worker seam. */
     private static EngineContext withoutWorkers(EngineContext c) {
+        return bare(c, Workers.NONE, c.tableFiles());
+    }
+
+    /** The context {@code c} with no table files. */
+    private static EngineContext withoutTableFiles(EngineContext c) {
+        return bare(c, c.workers(), com.ash.engine.TableFiles.NONE);
+    }
+
+    private static EngineContext bare(EngineContext c, Workers workers, com.ash.engine.TableFiles files) {
         return new EngineContext() {
             @Override public com.ash.engine.Options options() { return c.options(); }
             @Override public Path workDir() { return c.workDir(); }
@@ -140,7 +169,8 @@ final class Lifecycle {
             @Override public java.util.Optional<com.ash.engine.Supplier> peer(Snapshot other) { return c.peer(other); }
             @Override public com.ash.engine.Stamp stamp(Snapshot snapshot, Request request) { return c.stamp(snapshot, request); }
             @Override public com.ash.engine.Kept kept() { return c.kept(); }
-            @Override public Workers workers() { return Workers.NONE; }
+            @Override public Workers workers() { return workers; }
+            @Override public com.ash.engine.TableFiles tableFiles() { return files; }
         };
     }
 

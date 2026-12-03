@@ -38,7 +38,7 @@ class OneLauncherTest {
     @Test
     void onlyTheSupervisorStartsAProcess() {
         List<String> out = new ArrayList<>();
-        for (String m : List.of("engine-api", "engine-host", "engine-inputs-files", "engine-tck", "engine-cli", "engine-sample")) {
+        for (String m : List.of("engine-api", "engine-host", "engine-host-arrow", "engine-inputs-files", "engine-tck", "engine-cli", "engine-sample")) {
             for (Path p : Repo.files(Repo.JAVA.resolve(m).resolve("src/main"), ".java")) {
                 String rel = Repo.rel(p).replace('\\', '/');
                 String text = Repo.read(p).replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");

@@ -55,7 +55,7 @@ final class Observability {
             EngineInstance inst = new EngineInstance(d.id(), engine, Thread.currentThread().getContextClassLoader());
             List<String> bad = new ArrayList<>();
             agree(bad, engine, LifecycleState.NEW);
-            inst.init(o.context());
+            inst.init(o.siblingContext());                      // a second instance beside the opened one: its own worker seat, never the opened engine's
             agree(bad, engine, LifecycleState.INITIALISED);
             inst.start();
             agree(bad, engine, LifecycleState.RUNNING);
