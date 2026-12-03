@@ -1,11 +1,11 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Engine. Proprietary: see LICENSE. -->
 # Changelog
 
-## Unreleased 0.1.3
+## 0.1.3 (2026-12-03)
 
 Table files and worker progress (i9c, Fable plan i9c-engine-013-arrow). Additive; a 0.1.3 host runs engines built for 0.1.0, 0.1.1 and
 0.1.2 unchanged (proved: `engine-sample` built at v0.1.2.1 passes the 0.1.3 kit, 0 failures, loaded through `EngineJarLoader`). Every
-artefact is 0.1.3-SNAPSHOT again, `engine-api` included: the 0.1.2.1 / 0.1.2 split ends; import `engine-bom` 0.1.3 alone.
+artefact is 0.1.3, `engine-api` included: the 0.1.2.1 / 0.1.2 split ends; import `engine-bom` 0.1.3 alone.
 What changes for an engine author: the kit gains the check `table files`, only for an engine whose descriptor says `api` 0.1.3 or later,
 and the Observability law boots its instance on the kit's sibling context; an engine that passed kit 0.1.2.1 passes kit 0.1.3. An engine
 that wants Arrow files asks the host (`context.tableFiles()`); it never links Arrow.
@@ -26,6 +26,8 @@ that wants Arrow files asks the host (`context.tableFiles()`); it never links Ar
 - Guards: only `engine-host-arrow` may name Arrow; its surface baseline; `api-since.txt` gains `TableFiles`, `EngineContext.tableFiles`,
   `Worker$Progress` at 0.1.3.
 - Specification 5.4 rule 6, 5.5 (new), 11.2 (`ENG-7006` to `ENG-7010`), 17.5 rule 1.
+- Compatibility, final build (by hand, 2026-12-03): `java -jar engine-tck-0.1.3-cli.jar tck run --engine engine-sample-0.1.2.1.jar --cases engine-sample/tck/cases --out <dir>`
+  (the JAR built at v0.1.2.1) -> `Passed. 9 cases.`, 0 failed in every group and law.
 - Gate fixes: two reads of one file at once no longer share a spill folder or image (a number in each name); a record batch (read) or one
   row (write) over a call's limit is `ENG-7008` LIMIT in words, not `ENG-7007` "ask again" (a write first halves its batch); the
   table-file reservation is documented as direct memory on the budget the host names (not a heap slice).
