@@ -61,6 +61,7 @@ public final class HostContext implements EngineContext {
     private final List<String> audit = new CopyOnWriteArrayList<>();
     private final List<String> log = new CopyOnWriteArrayList<>();
     private volatile com.ash.engine.Kept kept = com.ash.engine.Kept.NONE;
+    private volatile com.ash.engine.TableFiles tableFiles = com.ash.engine.TableFiles.NONE;
     private final Workers workers;
 
     /**
@@ -165,6 +166,17 @@ public final class HostContext implements EngineContext {
     @Override
     public com.ash.engine.Kept kept() {
         return kept;
+    }
+
+    /** The host's table files for this instance (engine API 0.1.3; {@code engine-host-arrow}); set before the engine starts. */
+    public HostContext tableFiles(com.ash.engine.TableFiles files) {
+        this.tableFiles = files == null ? com.ash.engine.TableFiles.NONE : files;
+        return this;
+    }
+
+    @Override
+    public com.ash.engine.TableFiles tableFiles() {
+        return tableFiles;
     }
 
     @Override

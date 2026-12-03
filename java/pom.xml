@@ -26,6 +26,7 @@
     <module>engine-bom</module>
     <module>engine-api</module>
     <module>engine-host</module>
+    <module>engine-host-arrow</module>
     <module>engine-inputs-files</module>
     <module>engine-tck</module>
     <module>engine-cli</module>
@@ -42,6 +43,8 @@
     <drishti.tools.version>1.1.0</drishti.tools.version>
     <rachana.version>1.3.0</rachana.version>
     <poi.version>5.4.1</poi.version>
+    <!-- the official Arrow Java, the host's (Drishti's arrow.version): used only by engine-host-arrow, never by an engine -->
+    <arrow.version>19.0.0</arrow.version>
     <!-- what the kit provides, as a host, to the JAR it certifies (major.minor of the two above) -->
     <kit.provides.tools>1.1</kit.provides.tools>
     <kit.provides.rachana>1.3</kit.provides.rachana>
@@ -53,11 +56,15 @@
     <dependencies>
       <dependency><groupId>com.ash.engine</groupId><artifactId>engine-api</artifactId><version>${engine.api.version}</version></dependency>
       <dependency><groupId>com.ash.engine</groupId><artifactId>engine-host</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.ash.engine</groupId><artifactId>engine-host-arrow</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.ash.engine</groupId><artifactId>engine-inputs-files</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.ash.engine</groupId><artifactId>engine-tck</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.ash.engine</groupId><artifactId>engine-cli</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.ash.tools</groupId><artifactId>tools-bom</artifactId><version>${drishti.tools.version}</version><type>pom</type><scope>import</scope></dependency>
       <dependency><groupId>com.ash.rachana</groupId><artifactId>rachana-core</artifactId><version>${rachana.version}</version></dependency>
+      <dependency><groupId>org.apache.arrow</groupId><artifactId>arrow-vector</artifactId><version>${arrow.version}</version></dependency>
+      <dependency><groupId>org.apache.arrow</groupId><artifactId>arrow-memory-core</artifactId><version>${arrow.version}</version></dependency>
+      <dependency><groupId>org.apache.arrow</groupId><artifactId>arrow-memory-unsafe</artifactId><version>${arrow.version}</version></dependency>
       <dependency><groupId>org.apache.poi</groupId><artifactId>poi-ooxml</artifactId><version>${poi.version}</version></dependency>
       <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.12.2</version></dependency>
       <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><version>3.27.7</version></dependency>
