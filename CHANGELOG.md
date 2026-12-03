@@ -16,6 +16,8 @@ What changes for an engine author: the kit gains the law `interrupt`, so an engi
   its own; the host ticks it): interrupt once at the deadline plus the cancel latency, stuck at the larger of three latencies and 5 s (stack
   logged, instance DEGRADED), quarantine `ENG-5026` at `limits.stuck-requests` (default 2) stuck or one stuck for 60 s. `Sessions` opens on
   the instance's open threads when it has a pool. New file key `limits.stuck-requests`.
+- Kit: the lifecycle law gives every instance it boots its own id (`<id>-<n>`) and its own context and worker seat, so an engine that names worker
+  sets after its id (the Python engine on the supervisor) no longer gets `ENG-5020` for the second instance.
 - Specification 5.3 (an interrupt is a cancellation), 11.2 (`ENG-5026`). Kit law `interrupt` (lifecycle group): an engine that swallows an
   interrupt fails with its own finding.
 

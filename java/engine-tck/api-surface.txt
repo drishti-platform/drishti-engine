@@ -103,6 +103,7 @@ com.ash.engine.tck.EngineHarness :: public static java.util.List<java.lang.Strin
 com.ash.engine.tck.EngineHarness$Opened :: public byte[] com.ash.engine.tck.EngineHarness$Opened.workbook(java.util.List<java.lang.String>,java.util.Map<java.lang.String, java.lang.Object>) throws java.lang.Exception
 com.ash.engine.tck.EngineHarness$Opened :: public com.ash.engine.Answer com.ash.engine.tck.EngineHarness$Opened.ask(java.util.List<java.lang.String>,java.util.Map<java.lang.String, java.lang.Object>) throws java.lang.Exception
 com.ash.engine.tck.EngineHarness$Opened :: public com.ash.engine.Answer com.ash.engine.tck.EngineHarness$Opened.ask(java.util.List<java.lang.String>,java.util.Map<java.lang.String, java.lang.Object>,java.lang.Object) throws java.lang.Exception
+com.ash.engine.tck.EngineHarness$Opened :: public com.ash.engine.EngineContext com.ash.engine.tck.EngineHarness$Opened.siblingContext()
 com.ash.engine.tck.EngineHarness$Opened :: public com.ash.engine.Explanation com.ash.engine.tck.EngineHarness$Opened.explain(java.util.List<java.lang.String>,java.util.Map<java.lang.String, java.lang.Object>,com.ash.engine.Cell) throws java.lang.Exception
 com.ash.engine.tck.EngineHarness$Opened :: public long com.ash.engine.tck.EngineHarness$Opened.memoryBytes()
 com.ash.engine.tck.EngineHarness$Opened :: public void com.ash.engine.tck.EngineHarness$Opened.apply(java.util.List<java.util.Map<java.lang.String, java.lang.Object>>) throws com.ash.engine.EngineException
@@ -136,6 +137,7 @@ com.ash.engine.tck.KitHost$Opened :: public com.ash.engine.Engine com.ash.engine
 com.ash.engine.tck.KitHost$Opened :: public com.ash.engine.Request com.ash.engine.tck.KitHost$Opened.request(java.lang.Object,long) throws com.ash.engine.EngineException
 com.ash.engine.tck.KitHost$Opened :: public com.ash.engine.Session com.ash.engine.tck.KitHost$Opened.session()
 com.ash.engine.tck.KitHost$Opened :: public com.ash.engine.host.HostContext com.ash.engine.tck.KitHost$Opened.context()
+com.ash.engine.tck.KitHost$Opened :: public com.ash.engine.host.HostContext com.ash.engine.tck.KitHost$Opened.siblingContext()
 com.ash.engine.tck.KitHost$Opened :: public com.ash.engine.host.HostControl com.ash.engine.tck.KitHost$Opened.control()
 com.ash.engine.tck.KitHost$Opened :: public com.ash.engine.tck.Outcome com.ash.engine.tck.KitHost$Opened.apply(java.util.List<java.util.Map<java.lang.String, java.lang.Object>>)
 com.ash.engine.tck.KitHost$Opened :: public com.ash.engine.tck.Outcome com.ash.engine.tck.KitHost$Opened.ask()

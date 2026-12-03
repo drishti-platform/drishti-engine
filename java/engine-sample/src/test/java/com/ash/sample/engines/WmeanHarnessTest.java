@@ -76,4 +76,14 @@ class WmeanHarnessTest {
             assertThat(s.ask(List.of("mean-by-group"), Map.of()).table("mean-by-group").numbers("MEAN")[0]).isEqualTo(23.75);
         }
     }
+
+    @Test
+    void eachInstanceTheKitBootsHasItsOwnWorkerSeat() throws Exception {
+        try (var s = EngineHarness.of(WmeanEngine.class).snapshot("date", "2026-01-13").rows("observations", ROWS).open()) {
+            var one = s.siblingContext();
+            var two = s.siblingContext();
+            assertThat(one.workers()).isNotSameAs(two.workers());
+            assertThat(one.workDir()).isEqualTo(two.workDir());
+        }
+    }
 }
