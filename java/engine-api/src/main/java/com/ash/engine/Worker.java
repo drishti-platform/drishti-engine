@@ -37,6 +37,21 @@ public interface Worker extends AutoCloseable {
         return call(null, op, body, c, control);
     }
 
+    /**
+     * {@link #call(String, String, byte[], RequestClass, Control)} that also hands over the worker's progress frames (API 0.1.3): the host
+     * delivers the latest one on the calling engine thread while it waits (an older one not yet delivered is replaced, so a chatty worker
+     * grows nothing). A host without the relay answers the call as the shorter form does and never calls {@code progress}.
+     */
+    default byte[] call(String requestId, String op, byte[] body, RequestClass c, Control control, Progress progress) throws EngineException {
+        return call(requestId, op, body, c, control);
+    }
+
+    /** What the worker reported (API 0.1.3): {@code words} as it wrote them, {@code body} its bytes (the fraction as text for the Python worker). */
+    @FunctionalInterface
+    interface Progress {
+        void frame(String words, byte[] body);
+    }
+
     /** Cancels every call of {@code requestId}, waiting or running (it ends {@code ENG-5010}); nothing when there is none. */
     void cancel(String requestId);
 

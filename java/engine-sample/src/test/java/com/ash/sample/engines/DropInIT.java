@@ -83,8 +83,8 @@ class DropInIT {
             EngineLib.Entry e = l.entry("wmean");
             assertThat(e.state()).isEqualTo(EngineLib.State.BLOCKED);
             assertThat(e.code()).isEqualTo("ENG-1002");
-            assertThat(e.words()).isEqualTo("wmean 1.0.0 (engine-sample-next.jar) was built for engine API 0.9; this host provides 0.1.2. "
-                    + "Install a host release that provides 0.9 or later, or the engine build for 0.1.2. Nothing else is affected.");
+            assertThat(e.words()).isEqualTo("wmean 1.0.0 (engine-sample-next.jar) was built for engine API 0.9; this host provides 0.1.3. "
+                    + "Install a host release that provides 0.9 or later, or the engine build for 0.1.3. Nothing else is affected.");
             assertThat(l.entry("group-totals").state()).isEqualTo(EngineLib.State.RUNNING);
         }
     }

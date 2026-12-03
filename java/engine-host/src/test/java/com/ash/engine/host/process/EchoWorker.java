@@ -26,7 +26,7 @@ import java.util.concurrent.locks.LockSupport;
 /**
  * The echo worker of the seam's tests (T-D7-1, T-D7-2): a child {@code java} started by the supervisor from the engine's work folder.
  * One class, no inner class, so {@link #install} copies one file. Its ops: {@code echo} answers the body; {@code sleep} sleeps the body's
- * milliseconds (a cancel interrupts it); {@code hang} ignores every interrupt; {@code pid} answers the process id; {@code exit} ends the
+ * milliseconds (a cancel interrupts it); {@code hang} ignores every interrupt; {@code progress} sends the body's number of PROGRESS frames; {@code pid} answers the process id; {@code exit} ends the
  * process mid-call. Arguments: {@code --no-ready} never says ready; {@code --wire=N} says another wire version; {@code --job [words]}
  * and {@code --job-sleep ms} run as a one-shot job (no channel).
  */
@@ -53,7 +53,7 @@ public final class EchoWorker {
         if (args.length > 0 && args[0].startsWith("--wire=")) {
             wire = Integer.parseInt(args[0].substring("--wire=".length()));
         }
-        JavaWorker.serve((op, body, deadline) -> switch (op) {
+        JavaWorker.serve((JavaWorker.Reporting) (op, body, deadline, reporter) -> switch (op) {
             case "echo" -> body;
             case "sleep" -> {
                 Thread.sleep(Long.parseLong(new String(body, StandardCharsets.UTF_8)));
@@ -64,6 +64,14 @@ public final class EchoWorker {
                     Thread.interrupted();                               // a cancel changes nothing: only a kill ends it
                     LockSupport.parkNanos(10_000_000L);
                 }
+            }
+            case "progress" -> {                                        // body: the number of frames to send before answering
+                int n = Integer.parseInt(new String(body, StandardCharsets.UTF_8));
+                for (int i = 1; i <= n; i++) {
+                    reporter.progress("step " + i + " of " + n, Integer.toString(i).getBytes(StandardCharsets.UTF_8));
+                    Thread.sleep(i == n ? 150 : 30);
+                }
+                yield body;
             }
             case "pid" -> Long.toString(ProcessHandle.current().pid()).getBytes(StandardCharsets.UTF_8);
             case "exit" -> {

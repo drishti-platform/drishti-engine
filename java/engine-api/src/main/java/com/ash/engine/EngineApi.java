@@ -21,7 +21,7 @@ public final class EngineApi {
     /**
      * The artefact's version without {@code -SNAPSHOT}: the engine API version is the version of this artefact (read from
      * {@code META-INF/drishti-engine/engine-api.properties}, filled at build time). {@code major.minor}, or {@code major.minor.patch} below
-     * 1.0, where the minor counts as the major and the patch as the minor (section 17.5). 0.1.2 adds {@link Table#columns()}, {@link Table#inPlace()} and {@link Columns#list} (answer tables a host reads in place). 0.1.1 adds {@code EngineBase}, {@code Health}'s
+     * 1.0, where the minor counts as the major and the patch as the minor (section 17.5). 0.1.3 adds {@link TableFiles} ({@link EngineContext#tableFiles()}) and {@link Worker.Progress}. 0.1.2 adds {@link Table#columns()}, {@link Table#inPlace()} and {@link Columns#list} (answer tables a host reads in place). 0.1.1 adds {@code EngineBase}, {@code Health}'s
      * roll-up, {@link Columns}, {@code length} and the views of {@link VectorViews}, the worker seam ({@link EngineContext#workers()},
      * {@link Workers}, {@link Worker}, {@link WorkerSpec}) and {@link Session#trim} to 0.1; the kit proves from
      * {@code META-INF/drishti-engine/api-since.txt} that a descriptor's {@code api} is not lower than what its classes use. 0.2 removes

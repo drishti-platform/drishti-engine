@@ -135,6 +135,11 @@ final class WorkerSet implements Worker {
 
     @Override
     public byte[] call(String requestId, String op, byte[] body, RequestClass c, Control control) throws EngineException {
+        return call(requestId, op, body, c, control, null);
+    }
+
+    @Override
+    public byte[] call(String requestId, String op, byte[] body, RequestClass c, Control control, Progress progress) throws EngineException {
         RequestClass cls = c == null ? RequestClass.INTERACTIVE : c;
         long deadlineMillis = millis(control);
         long deadline = nanosAt(deadlineMillis);
@@ -146,7 +151,7 @@ final class WorkerSet implements Worker {
             try {
                 Channel ch = take(call, control, deadline);
                 try {
-                    return run(ch, call, op == null ? "" : op, body, deadlineMillis, deadline, control);
+                    return run(ch, call, op == null ? "" : op, body, deadlineMillis, deadline, control, progress);
                 } finally {
                     giveBack(ch);
                 }
@@ -440,8 +445,9 @@ final class WorkerSet implements Worker {
     }
 
     /** Sends the call and waits for its answer, cancelling (then killing) at the deadline or a cancel. */
-    private byte[] run(Channel ch, Call call, String op, byte[] body, long deadlineMillis, long deadline, Control control) throws EngineException {
-        CompletableFuture<Frames.Frame> f = ch.call(call.id, op, body, deadlineMillis);
+    private byte[] run(Channel ch, Call call, String op, byte[] body, long deadlineMillis, long deadline, Control control,
+            Progress progress) throws EngineException {
+        CompletableFuture<Frames.Frame> f = ch.call(call.id, op, body, deadlineMillis, progress != null);
         EngineException stopped = null;
         long killAt = Long.MAX_VALUE;
         try {
@@ -461,6 +467,7 @@ final class WorkerSet implements Worker {
                 try {
                     fr = f.get(20, TimeUnit.MILLISECONDS);
                 } catch (TimeoutException t) {
+                    relay(ch, call, progress);
                     continue;
                 } catch (ExecutionException x) {
                     if (stopped != null) {
@@ -476,6 +483,7 @@ final class WorkerSet implements Worker {
                 if (stopped != null) {
                     throw stopped;                                      // the caller has given up: whatever arrived is not served
                 }
+                relay(ch, call, progress);
                 if (fr.type() == Frames.RESULT) {
                     answered.incrementAndGet();
                     lock.lock();
@@ -490,6 +498,21 @@ final class WorkerSet implements Worker {
             }
         } finally {
             ch.done(call.id);
+        }
+    }
+
+    /** Hands the latest progress frame to the engine's callback, on the calling engine thread; a callback that throws never harms the call. */
+    private void relay(Channel ch, Call call, Progress progress) {
+        if (progress == null) {
+            return;
+        }
+        Frames.Frame p = ch.takeProgress(call.id);
+        if (p != null) {
+            try {
+                progress.frame(p.op(), p.body());
+            } catch (RuntimeException e) {
+                // the engine's callback is its own business: the call goes on
+            }
         }
     }
 
