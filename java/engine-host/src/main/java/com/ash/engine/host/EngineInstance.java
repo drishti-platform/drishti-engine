@@ -507,7 +507,18 @@ public final class EngineInstance implements AutoCloseable {
         volatile Watchdog.Ticket ticket;
 
         void run(Callable<T> call, Runnable onEnd, Consumer<T> onLate) {
-            thread = Thread.currentThread();
+            beforeStart.run();
+            thread = Thread.currentThread();                           // set first: a caller that leaves from here on hands a known thread to the watchdog
+            if (state.get() == ABANDONED) {                            // the caller left before this thread started: nothing is owed, nothing to watch
+                ended = true;
+                inFlight.decrementAndGet();
+                try {
+                    onEnd.run();
+                } catch (RuntimeException | Error e) {
+                    // the end of a call nobody waits for
+                }
+                return;
+            }
             T value = null;
             Throwable failed = null;
             try {
@@ -552,6 +563,9 @@ public final class EngineInstance implements AutoCloseable {
 
     private <T> T await(Task<T> task, Control control) throws EngineException {
         Instant deadline = control == null ? Instant.MAX : control.deadline();
+    /** Test seam: runs first on the ask thread, before the task is known to it (a caller that left before the start). */
+    volatile Runnable beforeStart = () -> { };
+
         try {
             if (deadline == null || deadline == Instant.MAX) {
                 return task.result.get();
