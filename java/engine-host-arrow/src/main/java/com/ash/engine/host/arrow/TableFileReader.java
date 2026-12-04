@@ -54,7 +54,10 @@ import org.apache.arrow.vector.types.pojo.Field;
 
 /**
  * Reads a table file as a table of a given schema, in place (engine API 0.1.3; {@link ArrowTableFiles}). The file is untrusted: the
- * official reader validates it, and every failure of it is an {@link EngineException} ({@code ENG-7009}), never a runtime exception. One
+ * official reader checks its framing and schema but not the contents of a buffer, so each loaded batch's declared columns go through Arrow's
+ * own validation ({@code ValidateVectorVisitor}: offsets, lengths, buffer sizes) before a cell is read; every failure is an
+ * {@link EngineException} ({@code ENG-7009}), never a runtime exception. Arrow's bounds checks stay on (a host never sets
+ * {@code arrow.enable_unsafe_memory_access}). One
  * record batch is live at a time under the call's allocator; each column's cells are appended to spill files of their own (beside the
  * file, removed at the end) and then written as the parts of one image file of the host's answer-image format ({@link AnswerFiles}), which
  * the returned table reads in place from a mapping. Nothing here grows with the rows on the heap.
@@ -177,6 +180,9 @@ final class TableFileReader {
                     throw ArrowTableFiles.tooMany(what, Integer.MAX_VALUE - 8);
                 }
                 for (Spill s : spills) {
+                    validate(root.getVector(s.column.name()), what);
+                }
+                for (Spill s : spills) {
                     append(s, root.getVector(s.column.name()), reader, n, what);
                 }
             }
@@ -191,6 +197,15 @@ final class TableFileReader {
                     + "); the host reads uncompressed Arrow IPC streams");
         } finally {
             spills.forEach(Spill::close);
+        }
+    }
+
+    /** Arrow's full validation of one loaded column: a file whose buffers do not describe the rows it claims is {@code ENG-7009}. */
+    private static void validate(FieldVector v, String what) throws EngineException {
+        try {
+            v.accept(new org.apache.arrow.vector.validate.ValidateVectorVisitor(), null);
+        } catch (RuntimeException e) {
+            throw bad(what, "the column " + v.getName() + " does not hold what its batch says (" + e.getMessage() + ")");
         }
     }
 

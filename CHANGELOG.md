@@ -8,6 +8,9 @@ Hardening that the 0.1.3 Fable gate listed as later (E-L1 to E-L6) and E8c. No e
 - E-L3 (`engine-host`): `Watchdog.settle()`; a task that ended (and a request skipped because its caller left) forgets its ticket, passes
   once through the watchdog's monitor and then clears its interrupt flag, so a tick that read "not ended" a moment earlier cannot leave an
   interrupt on a thread that went on to another request.
+- E-L4 (`engine-host-arrow`): each loaded batch's declared columns go through Arrow's `ValidateVectorVisitor`; a buffer that lies about
+  its rows is `ENG-7009` in words. The class comment said the reader validates contents; it checks framing only, now corrected. A test
+  that `arrow.enable_unsafe_memory_access` is not set (Drishti adds the same guard on its side).
 
 ## 0.1.3 (2026-12-03)
 

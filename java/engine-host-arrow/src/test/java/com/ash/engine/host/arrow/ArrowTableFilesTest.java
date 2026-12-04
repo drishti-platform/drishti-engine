@@ -489,6 +489,35 @@ class ArrowTableFilesTest {
         assertThat(t.inPlace()).isTrue();
     }
 
+    /** E-L4: a buffer whose contents lie (an offset past the data) is ENG-7009 in words, not a read past the data or a runtime exception. */
+    @Test
+    void aFileWhoseOffsetsLieIsRefusedByValidation() throws Exception {
+        Path f = work.resolve("lie.arrows");
+        Schema schema = new Schema(List.of(new Field("t", FieldType.nullable(ArrowType.Utf8.INSTANCE), null)));
+        try (BufferAllocator a = new RootAllocator(); VectorSchemaRoot root = VectorSchemaRoot.create(schema, a);
+                FileChannel ch = FileChannel.open(f, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
+                ArrowStreamWriter w = new ArrowStreamWriter(root, null, ch)) {
+            w.start();
+            VarCharVector v = (VarCharVector) root.getVector("t");
+            v.allocateNew();
+            for (int k = 0; k < 4; k++) {
+                v.setSafe(k, ("row" + k).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            v.setValueCount(4);
+            v.getOffsetBuffer().setInt(8L, 1_000_000);                     // the third offset points far past the data
+            root.setRowCount(4);
+            w.writeBatch();
+            w.end();
+        }
+        assertBad(f, schema(List.of(ColumnSchema.of("t", "string", true))), "does not hold what its batch says");
+    }
+
+    /** E-L4: the engine's reading rests on Arrow's bounds checks. */
+    @Test
+    void arrowsUnsafeMemoryAccessIsNeverOn() {
+        assertThat(System.getProperty("arrow.enable_unsafe_memory_access", "false")).isNotEqualToIgnoringCase("true");
+    }
+
     private void plain(Path f, int rows) throws IOException {
         Schema schema = new Schema(List.of(new Field("t", FieldType.nullable(ArrowType.Utf8.INSTANCE), null),
                 new Field("i", FieldType.nullable(new ArrowType.Int(64, true)), null),
