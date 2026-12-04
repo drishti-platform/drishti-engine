@@ -11,6 +11,8 @@ Hardening that the 0.1.3 Fable gate listed as later (E-L1 to E-L6) and E8c. No e
 - E-L4 (`engine-host-arrow`): each loaded batch's declared columns go through Arrow's `ValidateVectorVisitor`; a buffer that lies about
   its rows is `ENG-7009` in words. The class comment said the reader validates contents; it checks framing only, now corrected. A test
   that `arrow.enable_unsafe_memory_access` is not set (Drishti adds the same guard on its side).
+- E-L5 (`engine-host-arrow`): a record batch is appended to the spill files in slices of 65,536 rows (`TableFileReader.SLICE_ROWS`), so
+  the heap a read holds no longer grows with the batch (a bool or small-dictionary batch can hold tens of millions of rows).
 
 ## 0.1.3 (2026-12-03)
 

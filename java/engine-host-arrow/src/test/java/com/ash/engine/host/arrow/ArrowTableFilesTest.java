@@ -512,6 +512,42 @@ class ArrowTableFilesTest {
         assertBad(f, schema(List.of(ColumnSchema.of("t", "string", true))), "does not hold what its batch says");
     }
 
+    /** E-L5: one batch far over the slice size reads back exactly, across every slice boundary (the heap per call is one slice). */
+    @Test
+    void oneHugeBatchIsReadInSlicesAndKeepsEveryRow() throws Exception {
+        Path f = work.resolve("huge.arrows");
+        int rows = 150_000;
+        Schema schema = new Schema(List.of(new Field("i", FieldType.nullable(new ArrowType.Int(64, true)), null),
+                new Field("f", FieldType.nullable(ArrowType.Bool.INSTANCE), null)));
+        try (BufferAllocator a = new RootAllocator(); VectorSchemaRoot root = VectorSchemaRoot.create(schema, a);
+                FileChannel ch = FileChannel.open(f, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
+                ArrowStreamWriter w = new ArrowStreamWriter(root, null, ch)) {
+            w.start();
+            BigIntVector i = (BigIntVector) root.getVector("i");
+            BitVector b = (BitVector) root.getVector("f");
+            i.allocateNew(rows);
+            b.allocateNew(rows);
+            for (int k = 0; k < rows; k++) {
+                if (k % 9 == 0) { i.setNull(k); } else { i.setSafe(k, k); }
+                b.setSafe(k, k % 3 == 0 ? 1 : 0);
+            }
+            i.setValueCount(rows);
+            b.setValueCount(rows);
+            root.setRowCount(rows);
+            w.writeBatch();
+            w.end();
+        }
+        Table t = files.read(f, schema(List.of(ColumnSchema.of("i", "integer", true), ColumnSchema.of("f", "boolean", true))), 1_000_000, open());
+        assertThat(t.rows()).isEqualTo(rows);
+        for (int k : new int[] {0, 1, 65_535, 65_536, 65_537, 131_071, 131_072, 149_999}) {
+            assertThat(t.isNull("i", k)).isEqualTo(k % 9 == 0);
+            if (k % 9 != 0) {
+                assertThat(t.value("i", k)).isEqualTo((long) k);
+            }
+            assertThat(t.value("f", k)).isEqualTo(k % 3 == 0);
+        }
+    }
+
     /** E-L4: the engine's reading rests on Arrow's bounds checks. */
     @Test
     void arrowsUnsafeMemoryAccessIsNeverOn() {

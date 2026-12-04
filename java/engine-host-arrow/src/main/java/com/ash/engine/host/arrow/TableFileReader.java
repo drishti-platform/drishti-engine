@@ -60,7 +60,7 @@ import org.apache.arrow.vector.types.pojo.Field;
  * {@code arrow.enable_unsafe_memory_access}). One
  * record batch is live at a time under the call's allocator; each column's cells are appended to spill files of their own (beside the
  * file, removed at the end) and then written as the parts of one image file of the host's answer-image format ({@link AnswerFiles}), which
- * the returned table reads in place from a mapping. Nothing here grows with the rows on the heap.
+ * the returned table reads in place from a mapping. Nothing here grows with the rows on the heap: a batch is appended in slices of {@link #SLICE_ROWS} rows.
  */
 final class TableFileReader {
 
@@ -228,12 +228,22 @@ final class TableFileReader {
         };
     }
 
-    private static void append(Spill s, FieldVector v, ArrowStreamReader reader, int n, String what) throws IOException, EngineException {
+    /** The most rows one slice of a batch holds on the heap while it is appended: a batch of any size is read in slices of this many. */
+    static final int SLICE_ROWS = 65_536;
+
+    private static void append(Spill s, FieldVector v, ArrowStreamReader reader, int rows, String what) throws IOException, EngineException {
+        Dictionary dict = v.getField().getDictionary() == null ? null : reader.getDictionaryVectors().get(v.getField().getDictionary().getId());
+        for (int from = 0; from < rows; from += SLICE_ROWS) {
+            slice(s, v, dict, from, Math.min(rows, from + SLICE_ROWS), what);
+        }
+    }
+
+    private static void slice(Spill s, FieldVector v, Dictionary dict, int from, int to, String what) throws IOException, EngineException {
+        int n = to - from;
         ByteBuffer nulls = ByteBuffer.allocate(n);
         ByteBuffer val = ByteBuffer.allocate(Math.toIntExact(Math.max(1, s.column.carrier() == Carrier.TEXT ? 4L * n : s.column.carrier() == Carrier.FLAG ? n : 8L * n)))
                 .order(ByteOrder.LITTLE_ENDIAN);
-        Dictionary dict = v.getField().getDictionary() == null ? null : reader.getDictionaryVectors().get(v.getField().getDictionary().getId());
-        for (int i = 0; i < n; i++) {
+        for (int i = from; i < to; i++) {
             boolean isNull = v.isNull(i);
             nulls.put((byte) (isNull ? 0 : 1));
             s.anyNull |= isNull;
