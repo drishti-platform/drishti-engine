@@ -566,6 +566,29 @@ class ArrowTableFilesTest {
         assertThat(files.read(f, s, 100, open()).rows()).isEqualTo(10);
     }
 
+    /** E-L6: a text column over the part limit says so, and does not claim "more than <row> rows". */
+    @Test
+    void aTextSizeLimitIsInItsOwnWords() {
+        EngineException e = ArrowTableFiles.textTooLarge("table file x.arrows", "t");
+        assertThat(e.code()).isEqualTo("ENG-7008");
+        assertThat(e.kind()).isEqualTo(Kind.LIMIT);
+        assertThat(e.getMessage()).contains("the text of the column t is over").doesNotContain("rows;");
+    }
+
+    /** E-L6: the two poms name one Arrow version (the BOM's is what the host family is built and tested with). */
+    @Test
+    void theTwoPomsNameOneArrowVersion() throws Exception {
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile("<arrow\\.version>([^<]+)</arrow\\.version>");
+        String[] found = new String[2];
+        String[] files = {"../pom.xml", "../engine-bom/pom.xml"};
+        for (int i = 0; i < 2; i++) {
+            java.util.regex.Matcher m = p.matcher(Files.readString(Path.of(files[i])));
+            assertThat(m.find()).as(files[i] + " names arrow.version").isTrue();
+            found[i] = m.group(1);
+        }
+        assertThat(found[0]).isEqualTo(found[1]);
+    }
+
     /** E-L5: one batch far over the slice size reads back exactly, across every slice boundary (the heap per call is one slice). */
     @Test
     void oneHugeBatchIsReadInSlicesAndKeepsEveryRow() throws Exception {

@@ -244,6 +244,12 @@ public final class ArrowTableFiles implements TableFiles {
                 + "its share (" + e.getMessage() + "); ask again", Map.of("retry-after-seconds", "1"), e);
     }
 
+    /** One text column of a table file holds more bytes than a mapped part can (about 2 GB): its own words, not a row count. */
+    static EngineException textTooLarge(String what, String column) {
+        return new EngineException("ENG-7008", Kind.LIMIT, what + ": the text of the column " + column + " is over " + (Integer.MAX_VALUE - 64)
+                + " bytes, the most one column of a table file holds; split the table into files of fewer rows");
+    }
+
     static EngineException tooMany(String what, long maxRows) {
         return new EngineException("ENG-7008", Kind.LIMIT, what + ": more than " + maxRows + " rows; ask for fewer, or raise the engine's row limit");
     }

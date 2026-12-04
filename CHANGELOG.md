@@ -21,6 +21,10 @@ Hardening that the 0.1.3 Fable gate listed as later (E-L1 to E-L6) and E8c. No e
 - E-L2 (`engine-host-arrow`): read tables alive at once are counted per `ArrowTableFiles` (a `Cleaner` counts one out when its table is
   unreachable) and bounded (`MAX_LIVE_IMAGES` 4,096; `maximumLiveImages(int)`; `liveImages()`): a read over the bound is `ENG-7007` in
   words, ask again; a read that fails counts nothing.
+- E-L6 (small things, `engine-host-arrow`): a text column over the part limit is `ENG-7008` in its own words (it said "more than <row
+  index> rows"); a guard test that the two poms name one `arrow.version`. The rest of E-L6 (a demotion that lost its `put`, a demotion
+  after a purge) is part of E8c below. The write side fills from `Batch` arrays, not `Columns` views: correct and bounded per batch; the
+  zero-copy wrap stays a follow-up, as does an automated compatibility proof (it needs a 0.1.2.1 engine JAR without a registry).
 
 ## 0.1.3 (2026-12-03)
 

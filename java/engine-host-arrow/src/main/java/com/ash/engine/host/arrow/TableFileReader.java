@@ -263,7 +263,7 @@ final class TableFileReader {
                     if (b != null) {
                         s.dataBytes += b.length;
                         if (s.dataBytes > Integer.MAX_VALUE - 64) {
-                            throw ArrowTableFiles.tooMany(what, i);
+                            throw ArrowTableFiles.textTooLarge(what, s.column.name());
                         }
                         writeAll(s.dat, ByteBuffer.wrap(b));
                     }
