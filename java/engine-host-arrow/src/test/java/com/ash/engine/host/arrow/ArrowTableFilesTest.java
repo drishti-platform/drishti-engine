@@ -540,6 +540,32 @@ class ArrowTableFilesTest {
         assertThat(files.pendingImages()).isEmpty();
     }
 
+    /** E-L2: reads alive at once are bounded in words; the collector frees them and the next read works; a failed read counts nothing. */
+    @Test
+    void readTablesAliveAreBoundedAndTheCollectorFreesThem() throws Exception {
+        files.maximumLiveImages(2);
+        Path f = work.resolve("l.arrows");
+        plain(f, 10);
+        TableSchema s = schema(COLS);
+        assertBad(work.resolve("none.arrows"), s, "no such file");
+        assertThat(files.liveImages()).as("a failed read counts nothing").isZero();
+        List<Table> held = new ArrayList<>(List.of(files.read(f, s, 100, open()), files.read(f, s, 100, open())));
+        assertThat(files.liveImages()).isEqualTo(2);
+        assertThatThrownBy(() -> files.read(f, s, 100, open())).isInstanceOfSatisfying(EngineException.class, e -> {
+            assertThat(e.code()).isEqualTo("ENG-7007");
+            assertThat(e.kind()).isEqualTo(Kind.UNAVAILABLE);
+            assertThat(e.getMessage()).contains("2 tables read from table files are alive");
+        });
+        held.clear();
+        long until = System.nanoTime() + 10_000_000_000L;
+        while (files.liveImages() > 0 && System.nanoTime() < until) {
+            System.gc();
+            Thread.sleep(50);
+        }
+        assertThat(files.liveImages()).isZero();
+        assertThat(files.read(f, s, 100, open()).rows()).isEqualTo(10);
+    }
+
     /** E-L5: one batch far over the slice size reads back exactly, across every slice boundary (the heap per call is one slice). */
     @Test
     void oneHugeBatchIsReadInSlicesAndKeepsEveryRow() throws Exception {

@@ -7,8 +7,11 @@ com.ash.engine.host.arrow.ArrowTableFiles :: public com.ash.engine.Table com.ash
 com.ash.engine.host.arrow.ArrowTableFiles :: public com.ash.engine.TableFiles$Written com.ash.engine.host.arrow.ArrowTableFiles.write(com.ash.engine.InputTable,java.util.List<com.ash.engine.ColumnSchema>,java.nio.file.Path,long,com.ash.engine.Control) throws com.ash.engine.EngineException
 com.ash.engine.host.arrow.ArrowTableFiles :: public com.ash.engine.host.arrow.ArrowTableFiles(com.ash.engine.MemoryBudget,java.nio.file.Path,java.lang.String,com.ash.engine.host.arrow.ArrowTableFiles$Allocators)
 com.ash.engine.host.arrow.ArrowTableFiles :: public com.ash.engine.host.arrow.ArrowTableFiles(com.ash.engine.MemoryBudget,java.nio.file.Path,java.lang.String,com.ash.engine.host.arrow.ArrowTableFiles$Allocators,com.ash.engine.host.KeptImages$Mapper)
+com.ash.engine.host.arrow.ArrowTableFiles :: public int com.ash.engine.host.arrow.ArrowTableFiles.liveImages()
 com.ash.engine.host.arrow.ArrowTableFiles :: public static final int com.ash.engine.host.arrow.ArrowTableFiles.BATCH_ROWS
+com.ash.engine.host.arrow.ArrowTableFiles :: public static final int com.ash.engine.host.arrow.ArrowTableFiles.MAX_LIVE_IMAGES
 com.ash.engine.host.arrow.ArrowTableFiles :: public static long com.ash.engine.host.arrow.ArrowTableFiles.limit(int)
+com.ash.engine.host.arrow.ArrowTableFiles :: public void com.ash.engine.host.arrow.ArrowTableFiles.maximumLiveImages(int)
 com.ash.engine.host.arrow.ArrowTableFiles$Allocators :: public abstract org.apache.arrow.memory.BufferAllocator com.ash.engine.host.arrow.ArrowTableFiles$Allocators.child(java.lang.String,long)
 com.ash.engine.host.arrow.ArrowTableFiles$Root :: public com.ash.engine.host.arrow.ArrowTableFiles$Root(long)
 com.ash.engine.host.arrow.ArrowTableFiles$Root :: public long com.ash.engine.host.arrow.ArrowTableFiles$Root.allocated()

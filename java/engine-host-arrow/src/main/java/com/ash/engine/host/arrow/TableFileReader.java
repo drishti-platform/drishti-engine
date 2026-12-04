@@ -127,15 +127,22 @@ final class TableFileReader {
         Path dir = in.resolveSibling(in.getFileName() + "." + n + ".spill");
         Path image = host.imageFor(in, n);
         host.sweep();
+        host.takeImage(what);
+        Table out = null;
         try (var held = host.budget().reserve(limit, what)) {
             try (BufferAllocator a = host.child(limit)) {
                 int rows = spill(host, in, dir, schema, maxRows, control, a, what);
-                return image(host, dir, image, schema, rows, what);
+                out = image(host, dir, image, schema, rows, what);
+                return out;
             } finally {
                 remove(dir);
             }
         } catch (OutOfMemoryException e) {
             throw host.memory(what, e, limit, true);
+        } finally {
+            if (out == null) {
+                host.untakeImage();                                     // no table, no mapping to count
+            }
         }
     }
 
@@ -310,7 +317,7 @@ final class TableFileReader {
             }
             ImageFile.writeFiles(image, Map.of("kind", "answer"), parts, false);
             Table t = AnswerFiles.open(image, List.of(new Stub(schema, rows)), host.mapper()).get(0);
-            ArrowTableFiles.CLEANER.register(t, new Retire(image, host.pendingImages()));
+            ArrowTableFiles.CLEANER.register(t, new Retire(image, host.pendingImages(), host.liveCounter()));
             return t;
         } catch (IOException | RuntimeException e) {
             ArrowTableFiles.retire(image, host.pendingImages());
@@ -318,9 +325,10 @@ final class TableFileReader {
         }
     }
 
-    /** What the collector runs when a read table is unreachable: holds the path, never the table. */
-    private record Retire(Path image, java.util.Set<Path> pending) implements Runnable {
+    /** What the collector runs when a read table is unreachable (counts it out, deletes its image): holds the path, never the table. */
+    private record Retire(Path image, java.util.Set<Path> pending, java.util.concurrent.atomic.AtomicInteger live) implements Runnable {
         @Override public void run() {
+            live.decrementAndGet();
             ArrowTableFiles.retire(image, pending);
         }
     }

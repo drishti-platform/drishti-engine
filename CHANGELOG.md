@@ -18,6 +18,9 @@ Hardening that the 0.1.3 Fable gate listed as later (E-L1 to E-L6) and E8c. No e
   request's scratch folder is removed whole and a second read of one path works on Windows. The image lives in the host's `table-images`
   folder under the work folder and is deleted when its table is unreachable; a delete that fails is retried by the next read's sweep.
   Windows QA (lane W2): add one table-file write + two reads of one path.
+- E-L2 (`engine-host-arrow`): read tables alive at once are counted per `ArrowTableFiles` (a `Cleaner` counts one out when its table is
+  unreachable) and bounded (`MAX_LIVE_IMAGES` 4,096; `maximumLiveImages(int)`; `liveImages()`): a read over the bound is `ENG-7007` in
+  words, ask again; a read that fails counts nothing.
 
 ## 0.1.3 (2026-12-03)
 

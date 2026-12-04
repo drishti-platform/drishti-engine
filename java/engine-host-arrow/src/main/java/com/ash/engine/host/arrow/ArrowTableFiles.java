@@ -109,6 +109,11 @@ public final class ArrowTableFiles implements TableFiles {
     private final String name;
     private final Allocators allocators;
     private final KeptImages.Mapper mapper;
+    /** The most read tables alive at once on one instance, unless the host sets another: each holds one mapping until the collector runs. */
+    public static final int MAX_LIVE_IMAGES = 4_096;
+
+    private final java.util.concurrent.atomic.AtomicInteger liveImages = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile int maximumLiveImages = MAX_LIVE_IMAGES;
     private final Path imageDir;
     private final Set<Path> pendingImages = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicLong reads = new java.util.concurrent.atomic.AtomicLong();
@@ -167,6 +172,33 @@ public final class ArrowTableFiles implements TableFiles {
      */
     Path imageFor(Path in, long n) {
         return imageDir.resolve(in.getFileName() + "." + n + ".image");
+    }
+
+    /** The read tables alive now (made, and not yet found unreachable by the collector). */
+    public int liveImages() {
+        return liveImages.get();
+    }
+
+    /** The bound on {@link #liveImages}: a read over it is {@code ENG-7007} in words until the collector has freed earlier results. */
+    public void maximumLiveImages(int maximum) {
+        this.maximumLiveImages = Math.max(1, maximum);
+    }
+
+    /** Counts one more read table, or refuses in words when the bound is reached. */
+    void takeImage(String what) throws EngineException {
+        if (liveImages.incrementAndGet() > maximumLiveImages) {
+            liveImages.decrementAndGet();
+            throw new EngineException("ENG-7007", Kind.UNAVAILABLE, what + ": " + maximumLiveImages + " tables read from table files are alive "
+                    + "(each holds one mapping until it is released); ask again when earlier results are released", Map.of("retry-after-seconds", "1"));
+        }
+    }
+
+    void untakeImage() {
+        liveImages.decrementAndGet();
+    }
+
+    java.util.concurrent.atomic.AtomicInteger liveCounter() {
+        return liveImages;
     }
 
     /** Deletes an image file now, or leaves it to {@link #sweep}. */
