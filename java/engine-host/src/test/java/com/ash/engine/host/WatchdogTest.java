@@ -209,4 +209,40 @@ class WatchdogTest {
         w.tick(D);
         assertThat(g.interrupts.get()).isEqualTo(1);
     }
+
+    /** E-L3: a task that ended passes through the watchdog's monitor, so a tick caught in its interrupt is finished first. */
+    @Test
+    void settleWaitsForATickThatIsInsideItsInterrupt() throws Exception {
+        Watchdog w = new Watchdog();
+        EngineInstance i = running("settle");
+        java.util.concurrent.CountDownLatch inside = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Watchdog.Handle slow = new Watchdog.Handle() {
+            @Override public void interrupt() {
+                inside.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            @Override public String stack() { return "slow"; }
+        };
+        w.watch(i, slow, D, 0, 2, () -> false);
+        Thread ticker = new Thread(() -> w.tick(D));
+        ticker.start();
+        assertThat(inside.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        java.util.concurrent.atomic.AtomicBoolean settled = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread task = new Thread(() -> {
+            w.settle();
+            settled.set(true);
+        });
+        task.start();
+        Thread.sleep(200);
+        assertThat(settled.get()).as("settle returned while a tick was still inside its interrupt").isFalse();
+        release.countDown();
+        task.join(5_000);
+        ticker.join(5_000);
+        assertThat(settled.get()).isTrue();
+    }
 }

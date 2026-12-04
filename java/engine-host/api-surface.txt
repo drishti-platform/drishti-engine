@@ -685,6 +685,7 @@ com.ash.engine.host.Watchdog :: public synchronized java.util.List<java.lang.Str
 com.ash.engine.host.Watchdog :: public synchronized long com.ash.engine.host.Watchdog.overdueCount()
 com.ash.engine.host.Watchdog :: public synchronized long com.ash.engine.host.Watchdog.stuckCount()
 com.ash.engine.host.Watchdog :: public synchronized void com.ash.engine.host.Watchdog.forget(com.ash.engine.host.Watchdog$Ticket)
+com.ash.engine.host.Watchdog :: public synchronized void com.ash.engine.host.Watchdog.settle()
 com.ash.engine.host.Watchdog :: public void com.ash.engine.host.Watchdog.tick(long)
 com.ash.engine.host.Watchdog$Handle :: public abstract java.lang.String com.ash.engine.host.Watchdog$Handle.stack()
 com.ash.engine.host.Watchdog$Handle :: public abstract void com.ash.engine.host.Watchdog$Handle.interrupt()

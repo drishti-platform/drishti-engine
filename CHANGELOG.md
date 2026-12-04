@@ -1,6 +1,14 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Engine. Proprietary: see LICENSE. -->
 # Changelog
 
+## Unreleased 0.1.4
+
+Hardening that the 0.1.3 Fable gate listed as later (E-L1 to E-L6) and E8c. No engine author is affected.
+
+- E-L3 (`engine-host`): `Watchdog.settle()`; a task that ended (and a request skipped because its caller left) forgets its ticket, passes
+  once through the watchdog's monitor and then clears its interrupt flag, so a tick that read "not ended" a moment earlier cannot leave an
+  interrupt on a thread that went on to another request.
+
 ## 0.1.3 (2026-12-03)
 
 Table files and worker progress (i9c, Fable plan i9c-engine-013-arrow). Additive; a 0.1.3 host runs engines built for 0.1.0, 0.1.1 and

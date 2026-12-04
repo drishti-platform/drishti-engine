@@ -516,6 +516,15 @@ public final class EngineInstance implements AutoCloseable {
             thread = Thread.currentThread();                           // set first: a caller that leaves from here on hands a known thread to the watchdog
             if (state.get() == ABANDONED) {                            // the caller left before this thread started: nothing is owed, nothing to watch
                 ended = true;
+                Watchdog w = watchdog;
+                Watchdog.Ticket t = ticket;
+                if (w != null) {
+                    if (t != null) {
+                        w.forget(t);
+                    }
+                    w.settle();                                        // a tick that read "not ended" is finished before the flag is cleared
+                }
+                Thread.interrupted();
                 inFlight.decrementAndGet();
                 try {
                     onEnd.run();
@@ -534,8 +543,11 @@ public final class EngineInstance implements AutoCloseable {
                 ended = true;
                 Watchdog w = watchdog;
                 Watchdog.Ticket t = ticket;
-                if (w != null && t != null) {
-                    w.forget(t);                                       // after this the watchdog never interrupts this thread again
+                if (w != null) {
+                    if (t != null) {
+                        w.forget(t);                                   // after this the watchdog never interrupts this thread again
+                    }
+                    w.settle();                                        // and a tick already past its "ended" read has finished its interrupt
                 }
                 Thread.interrupted();                                  // an interrupt of the watchdog's ends with the task
                 inFlight.decrementAndGet();

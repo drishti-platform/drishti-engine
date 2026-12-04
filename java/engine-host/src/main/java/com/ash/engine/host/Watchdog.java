@@ -125,6 +125,15 @@ public final class Watchdog {
         }
     }
 
+    /**
+     * Passes once through this watchdog's monitor. A task that ended calls it before it clears its interrupt flag: a {@link #tick} that
+     * read "not ended" a moment before is then finished (its interrupt, if any, was sent) and the clear removes it, whether or not the
+     * task's ticket was published to the task yet.
+     */
+    public synchronized void settle() {
+        // empty on purpose: the monitor is the point
+    }
+
     /** One step at {@code nowMillis}: each row of the table once per task, then the instance's verdicts. */
     public void tick(long nowMillis) {
         List<Runnable> after = tickLocked(nowMillis);
