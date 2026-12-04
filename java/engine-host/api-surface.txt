@@ -510,6 +510,13 @@ com.ash.engine.host.ImageFile :: public static com.ash.engine.host.ImageFile$Map
 com.ash.engine.host.ImageFile :: public static final long com.ash.engine.host.ImageFile.PIECE_BYTES
 com.ash.engine.host.ImageFile :: public static void com.ash.engine.host.ImageFile.write(java.nio.file.Path,java.util.Map<java.lang.String, java.lang.Object>,com.ash.engine.Kept$ImageBuilder) throws java.io.IOException,com.ash.engine.EngineException
 com.ash.engine.host.ImageFile :: public static void com.ash.engine.host.ImageFile.write(java.nio.file.Path,java.util.Map<java.lang.String, java.lang.Object>,com.ash.engine.Kept$ImageBuilder,boolean) throws java.io.IOException,com.ash.engine.EngineException
+com.ash.engine.host.ImageFile :: public static void com.ash.engine.host.ImageFile.writeFiles(java.nio.file.Path,java.util.Map<java.lang.String, java.lang.Object>,java.util.List<com.ash.engine.host.ImageFile$FilePart>,boolean) throws java.io.IOException
+com.ash.engine.host.ImageFile$FilePart :: public com.ash.engine.host.ImageFile$FilePart(java.lang.String,java.nio.file.Path)
+com.ash.engine.host.ImageFile$FilePart :: public final boolean com.ash.engine.host.ImageFile$FilePart.equals(java.lang.Object)
+com.ash.engine.host.ImageFile$FilePart :: public final int com.ash.engine.host.ImageFile$FilePart.hashCode()
+com.ash.engine.host.ImageFile$FilePart :: public final java.lang.String com.ash.engine.host.ImageFile$FilePart.toString()
+com.ash.engine.host.ImageFile$FilePart :: public java.lang.String com.ash.engine.host.ImageFile$FilePart.name()
+com.ash.engine.host.ImageFile$FilePart :: public java.nio.file.Path com.ash.engine.host.ImageFile$FilePart.source()
 com.ash.engine.host.ImageFile$Mapped :: public com.ash.engine.DoubleVectors com.ash.engine.host.ImageFile$Mapped.doubles(java.lang.String,java.lang.String,com.ash.engine.Lease)
 com.ash.engine.host.ImageFile$Mapped :: public com.ash.engine.FloatVectors com.ash.engine.host.ImageFile$Mapped.floats(java.lang.String,java.lang.String,com.ash.engine.Lease)
 com.ash.engine.host.ImageFile$Mapped :: public java.nio.ByteBuffer com.ash.engine.host.ImageFile$Mapped.bytes(java.lang.String)

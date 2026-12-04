@@ -122,6 +122,30 @@ public final class ImageFile {
         }
     }
 
+    /** A bytes part whose content is the whole of a file ({@link #writeFiles}). */
+    public record FilePart(String name, Path source) {}
+
+    /**
+     * Writes an image whose parts are bytes parts copied from files by channel transfer, in the order given (a file of no bytes is not a
+     * part). Nothing is mapped: a source file can be deleted at once, on every platform. {@code durable} as in
+     * {@link #write(Path, Map, Kept.ImageBuilder, boolean)}.
+     */
+    public static void writeFiles(Path file, Map<String, Object> header, List<FilePart> parts, boolean durable) throws IOException {
+        try {
+            write(file, header, w -> {
+                for (FilePart p : parts) {
+                    try {
+                        ((Writer) w).file(p.name(), p.source());
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+            }, durable);
+        } catch (EngineException e) {
+            throw new IOException(e.getMessage(), e);                  // the builder throws none of its own
+        }
+    }
+
     /**
      * Maps the image in {@code file} when it is of this form and {@code accept} takes its header (read before anything is mapped); null
      * otherwise. Each region through {@code mapper}; {@link Mapped#release()} releases them.
@@ -431,6 +455,27 @@ public final class ImageFile {
             }
             flush(b);
             end(part, "doubles", rows, width, from);
+        }
+
+        /** A bytes part copied from {@code source} by channel transfer; nothing when the file is empty. */
+        void file(String part, Path source) throws IOException {
+            try (FileChannel in = FileChannel.open(source, StandardOpenOption.READ)) {
+                long size = in.size();
+                if (size == 0) {
+                    return;
+                }
+                long from = begin(part);
+                long done = 0;
+                while (done < size) {
+                    long n = ch.transferFrom(in, from + done, size - done);
+                    if (n <= 0) {
+                        throw new IOException("the file " + source.getFileName() + " ended after " + done + " of " + size + " bytes");
+                    }
+                    done += n;
+                }
+                at = from + size;
+                end(part, "bytes", 0, 0, from);
+            }
         }
 
         @Override

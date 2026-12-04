@@ -13,6 +13,11 @@ Hardening that the 0.1.3 Fable gate listed as later (E-L1 to E-L6) and E8c. No e
   that `arrow.enable_unsafe_memory_access` is not set (Drishti adds the same guard on its side).
 - E-L5 (`engine-host-arrow`): a record batch is appended to the spill files in slices of 65,536 rows (`TableFileReader.SLICE_ROWS`), so
   the heap a read holds no longer grows with the batch (a bool or small-dictionary batch can hold tens of millions of rows).
+- E-L1 (`engine-host`, `engine-host-arrow`): a table-file read no longer maps its spill files (they are copied into the image by channel
+  transfer: new `ImageFile.writeFiles` / `ImageFile.FilePart`; flag and validity bits are packed by channel, not through a mapping), so the
+  request's scratch folder is removed whole and a second read of one path works on Windows. The image lives in the host's `table-images`
+  folder under the work folder and is deleted when its table is unreachable; a delete that fails is retried by the next read's sweep.
+  Windows QA (lane W2): add one table-file write + two reads of one path.
 
 ## 0.1.3 (2026-12-03)
 

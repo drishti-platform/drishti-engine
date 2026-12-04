@@ -71,6 +71,9 @@ public final class ArrowTableFiles implements TableFiles {
     /** The most rows of one record batch. */
     public static final int BATCH_ROWS = 65_536;
 
+    /** Runs the deletes (and the count) of read tables the collector found unreachable. */
+    static final java.lang.ref.Cleaner CLEANER = java.lang.ref.Cleaner.create();
+
     /** The host's allocators: one child per call, all under one parent (the host's, or {@link Root}). */
     @FunctionalInterface
     public interface Allocators {
@@ -106,6 +109,8 @@ public final class ArrowTableFiles implements TableFiles {
     private final String name;
     private final Allocators allocators;
     private final KeptImages.Mapper mapper;
+    private final Path imageDir;
+    private final Set<Path> pendingImages = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicLong reads = new java.util.concurrent.atomic.AtomicLong();
 
     /**
@@ -122,6 +127,7 @@ public final class ArrowTableFiles implements TableFiles {
     public ArrowTableFiles(MemoryBudget budget, Path workDir, String instanceId, Allocators allocators, KeptImages.Mapper mapper) {
         this.budget = budget;
         this.workDir = workDir.toAbsolutePath().normalize();
+        this.imageDir = this.workDir.resolve("table-images");
         this.name = "engine-" + instanceId + "-tablefile";
         this.allocators = allocators;
         this.mapper = mapper;
@@ -152,6 +158,36 @@ public final class ArrowTableFiles implements TableFiles {
     /** A number for one read: the names of its spill folder and image, so two reads of one file never share them. */
     long nextRead() {
         return reads.incrementAndGet();
+    }
+
+    /**
+     * The image a read returns lives in the host's own folder {@code table-images} under the work folder, never in the request's: the
+     * request's folder holds nothing that is mapped and is removed whole, on every platform. The image is deleted when its table is
+     * unreachable ({@link #retire}); a delete that fails (Windows, while mapped) is retried by {@link #sweep} on the next read.
+     */
+    Path imageFor(Path in, long n) {
+        return imageDir.resolve(in.getFileName() + "." + n + ".image");
+    }
+
+    /** Deletes an image file now, or leaves it to {@link #sweep}. */
+    static void retire(Path image, Set<Path> pending) {
+        try {
+            Files.deleteIfExists(image);
+            pending.remove(image);
+        } catch (IOException | RuntimeException e) {
+            pending.add(image);
+        }
+    }
+
+    Set<Path> pendingImages() {
+        return pendingImages;
+    }
+
+    /** Retries the image deletes that failed. */
+    void sweep() {
+        for (Path p : new ArrayList<>(pendingImages)) {
+            retire(p, pendingImages);
+        }
     }
 
     /**

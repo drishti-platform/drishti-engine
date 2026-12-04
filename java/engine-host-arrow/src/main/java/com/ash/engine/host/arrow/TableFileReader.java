@@ -27,7 +27,6 @@ import com.ash.engine.host.ImageFile;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -126,7 +125,8 @@ final class TableFileReader {
         long limit = ArrowTableFiles.limit(schema.columns().size());
         long n = host.nextRead();
         Path dir = in.resolveSibling(in.getFileName() + "." + n + ".spill");
-        Path image = in.resolveSibling(in.getFileName() + "." + n + ".image");
+        Path image = host.imageFor(in, n);
+        host.sweep();
         try (var held = host.budget().reserve(limit, what)) {
             try (BufferAllocator a = host.child(limit)) {
                 int rows = spill(host, in, dir, schema, maxRows, control, a, what);
@@ -284,48 +284,44 @@ final class TableFileReader {
 
     // ---- the image -------------------------------------------------------------------------------------------------------------------
 
-    /** Writes the spill files as the parts of one answer image and opens it in place. */
+    /**
+     * Writes the spill files as the parts of one answer image by channel transfer (no spill file is ever mapped, so the request's folder is
+     * removed whole on every platform) and opens the image in place; the image is deleted when the returned table is unreachable.
+     */
     private static Table image(ArrowTableFiles host, Path dir, Path image, TableSchema schema, int rows, String what) throws EngineException {
         try {
-            ImageFile.write(image, Map.of("kind", "answer"), w -> {
-                for (int j = 0; j < schema.columns().size(); j++) {
-                    ColumnSchema c = schema.columns().get(j);
-                    String p = "t0.c" + j + ".";
-                    Path nulls = dir.resolve("c" + j + ".nulls");
-                    Path values = dir.resolve("c" + j + ".values");
-                    try {
-                        if (anyNull(nulls)) {
-                            part(w, p + "nulls", packed(nulls, dir.resolve("c" + j + ".nulls.bits"), rows));
-                        }
-                        switch (c.carrier()) {
-                            case NUMBER, INTEGER -> part(w, p + "values", mapped(values));
-                            case FLAG -> part(w, p + "values", packed(values, dir.resolve("c" + j + ".values.bits"), rows));
-                            default -> {
-                                part(w, p + "offsets", mapped(values));
-                                part(w, p + "data", mapped(dir.resolve("c" + j + ".data")));
-                            }
-                        }
-                    } catch (IOException e) {
-                        throw new java.io.UncheckedIOException(e);
+            List<ImageFile.FilePart> parts = new ArrayList<>();
+            for (int j = 0; j < schema.columns().size(); j++) {
+                ColumnSchema c = schema.columns().get(j);
+                String p = "t0.c" + j + ".";
+                Path nulls = dir.resolve("c" + j + ".nulls");
+                Path values = dir.resolve("c" + j + ".values");
+                if (anyNull(nulls)) {
+                    parts.add(new ImageFile.FilePart(p + "nulls", packed(nulls, dir.resolve("c" + j + ".nulls.bits"), rows)));
+                }
+                switch (c.carrier()) {
+                    case NUMBER, INTEGER -> parts.add(new ImageFile.FilePart(p + "values", values));
+                    case FLAG -> parts.add(new ImageFile.FilePart(p + "values", packed(values, dir.resolve("c" + j + ".values.bits"), rows)));
+                    default -> {
+                        parts.add(new ImageFile.FilePart(p + "offsets", values));
+                        parts.add(new ImageFile.FilePart(p + "data", dir.resolve("c" + j + ".data")));
                     }
                 }
-            }, false);
-            return AnswerFiles.open(image, List.of(new Stub(schema, rows)), host.mapper()).get(0);
+            }
+            ImageFile.writeFiles(image, Map.of("kind", "answer"), parts, false);
+            Table t = AnswerFiles.open(image, List.of(new Stub(schema, rows)), host.mapper()).get(0);
+            ArrowTableFiles.CLEANER.register(t, new Retire(image, host.pendingImages()));
+            return t;
         } catch (IOException | RuntimeException e) {
+            ArrowTableFiles.retire(image, host.pendingImages());
             throw ArrowTableFiles.refused(what, "the table could not be kept in a file (" + e.getMessage() + ")");
         }
     }
 
-    private static void part(com.ash.engine.ImageWriter w, String name, ByteBuffer b) throws EngineException {
-        if (b.remaining() > 0) {
-            w.bytes(name, b);
-        }
-    }
-
-    private static ByteBuffer mapped(Path p) throws IOException {
-        try (FileChannel c = FileChannel.open(p, StandardOpenOption.READ)) {
-            long size = c.size();
-            return size == 0 ? ByteBuffer.allocate(0) : c.map(FileChannel.MapMode.READ_ONLY, 0, size);
+    /** What the collector runs when a read table is unreachable: holds the path, never the table. */
+    private record Retire(Path image, java.util.Set<Path> pending) implements Runnable {
+        @Override public void run() {
+            ArrowTableFiles.retire(image, pending);
         }
     }
 
@@ -345,31 +341,30 @@ final class TableFileReader {
         return false;
     }
 
-    /** A byte a row (nulls: 1 = valid; flags: 1 = true) packed into Arrow's bitmap, in a mapped file of its own. */
-    private static ByteBuffer packed(Path bytes, Path bits, int rows) throws IOException {
-        long size = (rows + 7L) / 8;
-        if (size == 0) {
-            return ByteBuffer.allocate(0);
-        }
+    /** A byte a row (nulls: 1 = valid; flags: 1 = true) packed into Arrow's bitmap, in a file of its own written by channel (not mapped). */
+    private static Path packed(Path bytes, Path bits, int rows) throws IOException {
         try (FileChannel in = FileChannel.open(bytes, StandardOpenOption.READ);
-                FileChannel out = FileChannel.open(bits, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.READ,
-                        StandardOpenOption.WRITE)) {
-            MappedByteBuffer m = out.map(FileChannel.MapMode.READ_WRITE, 0, size);
-            ByteBuffer b = ByteBuffer.allocate(1 << 16);
-            long row = 0;
-            while (in.read(b) > 0) {
-                b.flip();
-                while (b.hasRemaining()) {
-                    if (b.get() != 0) {
-                        int at = (int) (row >> 3);
-                        m.put(at, (byte) (m.get(at) | (1 << (row & 7))));
-                    }
-                    row++;
-                }
+                FileChannel out = FileChannel.open(bits, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            ByteBuffer b = ByteBuffer.allocate(1 << 16);                // a multiple of 8 rows, so every chunk but the last ends on a byte
+            byte[] packed = new byte[1 << 13];
+            while (true) {
                 b.clear();
+                while (b.hasRemaining() && in.read(b) > 0) {
+                    // fill the chunk
+                }
+                b.flip();
+                int n = b.remaining();
+                if (n == 0) {
+                    return bits;
+                }
+                java.util.Arrays.fill(packed, (byte) 0);
+                for (int k = 0; k < n; k++) {
+                    if (b.get(k) != 0) {
+                        packed[k >> 3] |= (byte) (1 << (k & 7));
+                    }
+                }
+                writeAll(out, ByteBuffer.wrap(packed, 0, (n + 7) / 8));
             }
-            m.force();
-            return m.asReadOnlyBuffer();
         }
     }
 

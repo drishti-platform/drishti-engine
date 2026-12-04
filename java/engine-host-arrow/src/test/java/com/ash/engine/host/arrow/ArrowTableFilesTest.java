@@ -512,6 +512,34 @@ class ArrowTableFilesTest {
         assertBad(f, schema(List.of(ColumnSchema.of("t", "string", true))), "does not hold what its batch says");
     }
 
+    /** E-L1: a read leaves no spill folder and no bit file, maps no spill file; its image is in the host's folder, beside nothing of the request's. */
+    @Test
+    void aReadKeepsItsImageInTheHostFolderAndNothingElse() throws Exception {
+        Path f = work.resolve("w.arrows");
+        plain(f, 1_000);
+        Table t = files.read(f, schema(COLS), 10_000, open());
+        assertThat(t.value("t", 1)).isEqualTo("t1é");
+        try (var all = Files.walk(work)) {
+            List<String> names = all.map(p -> work.relativize(p).toString()).sorted().toList();
+            assertThat(names).containsExactlyInAnyOrder("", "w.arrows", "table-images", "table-images/w.arrows.1.image");
+        }
+        assertThat(files.pendingImages()).isEmpty();
+    }
+
+    /** E-L1: a delete that fails is retried by the next read's sweep. */
+    @Test
+    void anImageThatCouldNotBeDeletedIsDeletedByTheNextSweep() throws Exception {
+        Path stale = work.resolve("table-images/old.image");
+        Files.createDirectories(stale.getParent());
+        Files.write(stale, new byte[] {1});
+        files.pendingImages().add(stale);
+        Path f = work.resolve("s.arrows");
+        plain(f, 10);
+        files.read(f, schema(COLS), 100, open());
+        assertThat(stale).doesNotExist();
+        assertThat(files.pendingImages()).isEmpty();
+    }
+
     /** E-L5: one batch far over the slice size reads back exactly, across every slice boundary (the heap per call is one slice). */
     @Test
     void oneHugeBatchIsReadInSlicesAndKeepsEveryRow() throws Exception {

@@ -203,4 +203,37 @@ class ImageFileTest {
         assertThatThrownBy(() -> ImageFile.open(f, KeptImages.Mapper.JDK, h -> true, ImageFile.PIECE_BYTES))
                 .isInstanceOf(java.io.IOException.class);
     }
+
+    /** E-L1: parts copied from files by channel transfer read back exactly, and the sources can be deleted at once (nothing was mapped). */
+    @Test
+    void writeFilesCopiesPartsByTransferAndTheSourcesAreFreeAtOnce(@TempDir Path dir) throws Exception {
+        Path a = dir.resolve("a.bin");
+        Path b = dir.resolve("b.bin");
+        Path empty = dir.resolve("e.bin");
+        byte[] big = new byte[300_000];
+        new java.util.Random(7).nextBytes(big);
+        Files.write(a, "hello".getBytes(StandardCharsets.UTF_8));
+        Files.write(b, big);
+        Files.write(empty, new byte[0]);
+        Path image = dir.resolve("img/x.image");
+        ImageFile.writeFiles(image, Map.of("kind", "answer"),
+                java.util.List.of(new ImageFile.FilePart("p.a", a), new ImageFile.FilePart("p.empty", empty), new ImageFile.FilePart("p.b", b)), false);
+        Files.delete(a);
+        Files.delete(b);
+        Files.delete(empty);
+        ImageFile.Mapped m = ImageFile.openWhole(image, KeptImages.Mapper.JDK, h -> true);
+        try {
+            ByteBuffer pa = m.bytes("p.a");
+            byte[] got = new byte[pa.remaining()];
+            pa.get(got);
+            assertThat(new String(got, StandardCharsets.UTF_8)).isEqualTo("hello");
+            ByteBuffer pb = m.bytes("p.b");
+            byte[] gotB = new byte[pb.remaining()];
+            pb.get(gotB);
+            assertThat(gotB).isEqualTo(big);
+            assertThatThrownBy(() -> m.bytes("p.empty")).isInstanceOf(IllegalArgumentException.class);   // an empty file is not a part
+        } finally {
+            m.release();
+        }
+    }
 }
