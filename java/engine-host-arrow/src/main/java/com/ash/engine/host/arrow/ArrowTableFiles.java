@@ -189,7 +189,7 @@ public final class ArrowTableFiles implements TableFiles {
         if (liveImages.incrementAndGet() > maximumLiveImages) {
             liveImages.decrementAndGet();
             throw new EngineException("ENG-7007", Kind.UNAVAILABLE, what + ": " + maximumLiveImages + " tables read from table files are alive "
-                    + "(each holds one mapping until it is released); ask again when earlier results are released", Map.of("retry-after-seconds", "1"));
+                    + "(each holds one mapping until it is released); ask again when earlier results are released", Map.of("retry-after-seconds", "1"), null);
         }
     }
 

@@ -24,8 +24,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
  * The host's answer cache (specification 13 rule 6), one per host for every engine it runs: a final answer kept by its stamp (engine,
@@ -49,6 +51,7 @@ public final class AnswerCache {
         private final ConcurrentMap<String, Object> shaped = new ConcurrentHashMap<>();
         private long bytes;
         private final long mappedBytes;
+        private volatile long trimmedAt = -1;                          // the purge count when it was evicted for bytes; -1: it was not
 
         Kept(Answer answer, String engine, String snapshot, long bytes) {
             this.answer = answer;
@@ -94,6 +97,10 @@ public final class AnswerCache {
     private volatile long maximumMapped;
     private final int maximumMappedEntries;
     private volatile Consumer<Kept> onEvict = k -> { };
+    private volatile UnaryOperator<Answer> demoter;
+    private long purges;                                                // removeIf calls so far (under the monitor): a demotion never outlives one
+    private static final ThreadLocal<Boolean> DEMOTING = ThreadLocal.withInitial(() -> false);
+    private final AtomicLong demotions = new AtomicLong();
     private long bytes;
     private long mappedBytes;
     private int mappedEntries;
@@ -123,6 +130,20 @@ public final class AnswerCache {
         this.onEvict = hook == null ? k -> { } : hook;
     }
 
+    /**
+     * The host's one way to keep a small answer askable after the cache evicts it for bytes: {@code d} turns it into an answer read in
+     * place from a file ({@link AnswerSpill#demote}); the cache keeps that, which weighs its handles only. Null (the default): an evicted
+     * answer is gone. An answer that is spilled already, or that left for another reason (removed, too heavy), is not demoted.
+     */
+    public void demoter(UnaryOperator<Answer> d) {
+        this.demoter = d;
+    }
+
+    /** Answers demoted into the spill since the cache was made. */
+    public long demotions() {
+        return demotions.get();
+    }
+
     private void fire(List<Kept> left) {
         Consumer<Kept> h = onEvict;
         boolean warned = false;
@@ -137,6 +158,50 @@ public final class AnswerCache {
                 }
             }
         }
+        UnaryOperator<Answer> d = demoter;
+        if (d == null || DEMOTING.get()) {                              // what a demotion's own put evicts is not demoted in turn: no chain, no recursion
+            return;
+        }
+        DEMOTING.set(true);
+        try {
+            for (Kept k : left) {                                       // outside the monitor: the demotion writes a file
+                if (k.trimmedAt < 0 || AnswerSpill.spilled(k.answer) || demotedWeight(k.answer) >= weigh(k.answer)) {
+                    continue;                                           // not evicted for bytes, spilled already, or lighter on the heap than its handles
+                }
+                try {
+                    Answer light = d.apply(k.answer);
+                    if (light == null || light == k.answer || !AnswerSpill.spilled(light)) {
+                        continue;
+                    }
+                    List<Kept> out = new ArrayList<>();
+                    Kept now = null;
+                    synchronized (this) {
+                        if (purges == k.trimmedAt) {                    // an engine purged since: nothing comes back
+                            now = putLocked(light, k.engine, k.snapshot, out);
+                        } else {
+                            out.add(new Kept(light, k.engine, k.snapshot, 0));   // its file goes
+                        }
+                    }
+                    fire(out);                                          // the files of losers and of what this put pushed out go; none is demoted
+                    if (now != null && now.answer == light) {
+                        demotions.incrementAndGet();                    // a put that lost to another caller is not a demotion
+                    }
+                } catch (RuntimeException e) {
+                    // a demotion that fails leaves the answer evicted, as without one
+                }
+            }
+        } finally {
+            DEMOTING.set(false);
+        }
+    }
+
+    /** What an answer weighs once demoted: its handles only (the weight of an in-place table, and the key's share). */
+    static long demotedWeight(Answer a) {
+        long b = 64 + 200;
+        for (Table t : a.tables()) {
+            b += 64 + 512 + 96L * t.schema().columns().size();
+        }
+        return b;
     }
 
     /** The answer kept for {@code stampText}, or null. */
@@ -246,6 +311,7 @@ public final class AnswerCache {
                     left.add(k);
                 }
             }
+            purges++;
         }
         fire(left);
         return left.size();
@@ -343,9 +409,13 @@ public final class AnswerCache {
         Iterator<Kept> it = map.values().iterator();
         while ((bytes > maximum || maximumMapped > 0 && mappedBytes > maximumMapped || mappedEntries > maximumMappedEntries)
                 && map.size() > 1 && it.hasNext()) {
+            boolean forBytes = bytes > maximum;                         // only a removal that bytes asked for may be demoted
             Kept k = it.next();
             it.remove();
             forget(k);
+            if (forBytes) {
+                k.trimmedAt = purges;
+            }
             left.add(k);
             evictions++;
         }

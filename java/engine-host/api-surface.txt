@@ -71,6 +71,7 @@ class public static final record com.ash.engine.host.EngineLib$JarLine
 class public static final record com.ash.engine.host.HealthBoard$Entry
 class public static final record com.ash.engine.host.HealthBoard$PackHealth
 class public static final record com.ash.engine.host.HealthBoard$Report
+class public static final record com.ash.engine.host.ImageFile$FilePart
 class public static final record com.ash.engine.host.ImageFile$Part
 class public static final record com.ash.engine.host.KeptImages$Keyed
 class public static final record com.ash.engine.host.KeptImages$Listed
@@ -95,6 +96,8 @@ com.ash.engine.host.AnswerCache :: public synchronized int com.ash.engine.host.A
 com.ash.engine.host.AnswerCache :: public synchronized int com.ash.engine.host.AnswerCache.size()
 com.ash.engine.host.AnswerCache :: public synchronized java.util.List<java.lang.String> com.ash.engine.host.AnswerCache.keys()
 com.ash.engine.host.AnswerCache :: public synchronized long com.ash.engine.host.AnswerCache.bytes()
+com.ash.engine.host.AnswerCache :: public long com.ash.engine.host.AnswerCache.demotions()
+com.ash.engine.host.AnswerCache :: public void com.ash.engine.host.AnswerCache.demoter(java.util.function.UnaryOperator<com.ash.engine.Answer>)
 com.ash.engine.host.AnswerCache :: public synchronized long com.ash.engine.host.AnswerCache.evictions()
 com.ash.engine.host.AnswerCache :: public synchronized long com.ash.engine.host.AnswerCache.mappedBytes()
 com.ash.engine.host.AnswerCache :: public synchronized long com.ash.engine.host.AnswerCache.oversized()
@@ -111,6 +114,7 @@ com.ash.engine.host.AnswerCache$Kept :: public long com.ash.engine.host.AnswerCa
 com.ash.engine.host.AnswerCache$Kept :: public synchronized long com.ash.engine.host.AnswerCache$Kept.bytes()
 com.ash.engine.host.AnswerFiles :: public static java.util.List<com.ash.engine.Table> com.ash.engine.host.AnswerFiles.open(java.nio.file.Path,java.util.List<com.ash.engine.Table>,com.ash.engine.host.KeptImages$Mapper) throws java.io.IOException
 com.ash.engine.host.AnswerFiles :: public static void com.ash.engine.host.AnswerFiles.write(java.nio.file.Path,java.util.List<com.ash.engine.Table>) throws java.io.IOException
+com.ash.engine.host.AnswerSpill :: public com.ash.engine.Answer com.ash.engine.host.AnswerSpill.demote(com.ash.engine.Answer)
 com.ash.engine.host.AnswerSpill :: public com.ash.engine.Answer com.ash.engine.host.AnswerSpill.keep(com.ash.engine.Answer)
 com.ash.engine.host.AnswerSpill :: public com.ash.engine.host.AnswerSpill(java.nio.file.Path,com.ash.engine.host.KeptImages$Mapper,long)
 com.ash.engine.host.AnswerSpill :: public long com.ash.engine.host.AnswerSpill.failures()

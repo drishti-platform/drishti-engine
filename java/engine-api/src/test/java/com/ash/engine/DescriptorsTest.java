@@ -74,7 +74,7 @@ class DescriptorsTest {
 
     @Test
     void apiNamesMajorMinorOrAPatchBelowOne() {
-        assertThat(EngineApi.VERSION).isEqualTo("0.1.3");
+        assertThat(EngineApi.VERSION).isEqualTo("0.1.4");
         assertThat(Descriptors.parse(MINIMAL.replace("api: \"0.1\"", "api: \"0.1.1\"")).api()).isEqualTo("0.1.1");
         assertThat(Descriptors.parse(MINIMAL).api()).isEqualTo("0.1");
         assertThatThrownBy(() -> Descriptors.parse(MINIMAL.replace("api: \"0.1\"", "api: \"0.1.1.1\""))).hasMessageContaining("ENG-1001")

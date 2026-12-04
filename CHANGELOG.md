@@ -1,9 +1,19 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Engine. Proprietary: see LICENSE. -->
 # Changelog
 
-## Unreleased 0.1.4
+## 0.1.4 (unreleased)
 
-Hardening that the 0.1.3 Fable gate listed as later (E-L1 to E-L6) and E8c. No engine author is affected.
+Hardening that the 0.1.3 Fable gate listed as later (E-L1 to E-L6) and E8c. No engine author is affected; no engine API type changes
+(the artefacts are 0.1.4-SNAPSHOT, so `EngineApi.VERSION` reads 0.1.4). Engines built for 0.1.1, 0.1.2.1 and 0.1.3 pass the 0.1.4 kit
+unchanged (`engine-sample` jars of those tags, `tck run`: Passed, 9 cases each).
+
+- E8c (`engine-host`): a light answer the cache evicts for bytes is demoted into the spill and stays askable (`AnswerCache.demoter`,
+  `demotions()`, `AnswerSpill.demote`), with the 0.1.3 gate's fixes: only a removal that the byte bound asked for may demote (not the
+  mapped-entries or mapped-bytes bounds); an answer that would weigh no less demoted than on the heap is left evicted (`demotedWeight`);
+  what a demotion's own `put` evicts is not demoted in turn (no chain, no recursion); a `put` that lost to another caller is not counted
+  and its file goes; a demotion after a purge of the cache (`removeIf`) is dropped (a purge counter read under the monitor).
+- E-L4 detail: `ValidateVectorDataVisitor` runs as well as `ValidateVectorVisitor` (the buffer visitor does not check that offsets are in
+  order); a lying offset is `ENG-7009` in words either way.
 
 - E-L3 (`engine-host`): `Watchdog.settle()`; a task that ended (and a request skipped because its caller left) forgets its ticket, passes
   once through the watchdog's monitor and then clears its interrupt flag, so a tick that read "not ended" a moment earlier cannot leave an

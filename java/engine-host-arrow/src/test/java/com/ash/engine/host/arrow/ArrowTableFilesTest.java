@@ -489,7 +489,7 @@ class ArrowTableFilesTest {
         assertThat(t.inPlace()).isTrue();
     }
 
-    /** E-L4: a buffer whose contents lie (an offset past the data) is ENG-7009 in words, not a read past the data or a runtime exception. */
+    /** E-L4: a buffer whose contents lie (offsets that go backwards) is ENG-7009 in words, not a read past the data or a runtime exception. */
     @Test
     void aFileWhoseOffsetsLieIsRefusedByValidation() throws Exception {
         Path f = work.resolve("lie.arrows");
@@ -504,7 +504,7 @@ class ArrowTableFilesTest {
                 v.setSafe(k, ("row" + k).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
             v.setValueCount(4);
-            v.getOffsetBuffer().setInt(8L, 1_000_000);                     // the third offset points far past the data
+            v.getOffsetBuffer().setInt(8L, 2);                             // the third offset is below the second: the framing holds, the contents lie
             root.setRowCount(4);
             w.writeBatch();
             w.end();
