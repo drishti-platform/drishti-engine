@@ -6,12 +6,21 @@ summary: >-
   a JDK and nothing else, and the delivery a host shares (one loader per engine JAR, discovery, the compatibility rule in words).
   An engine is a pure, deterministic, explained function from contract tables to tables, built and certified without any host.
 status: 0.1.3, milestone E0/E1 of combined i8; engine-api 0.x until three engines pass (EN-27)
-coordinates: {groupId: com.ash.engine, package: com.ash.engine (API), com.ash.engine.host, com.ash.engine.tck, bom: com.ash.engine:engine-bom}
+coordinates:
+  groupId: com.ash.engine
+  package: "com.ash.engine (API), com.ash.engine.host, com.ash.engine.tck"
+  bom: com.ash.engine:engine-bom
 java: 21
 modules: [engine-api, engine-host, engine-host-arrow, engine-inputs-files, engine-tck, engine-cli, engine-sample, engine-guards, engine-bom]
-depends-on: [engine-api the JDK only; engine-host engine-api; engine-tck drishti-tools 1.1.0 (tools-xlsx), Rachana 1.3.0 (rachana-core at level 1.2, the EL oracle), Apache POI (the spreadsheet oracle)]
+depends-on:
+  - engine-api the JDK only
+  - engine-host engine-api
+  - "engine-tck drishti-tools 1.1.0 (tools-xlsx), Rachana 1.3.0 (rachana-core at level 1.2, the EL oracle), Apache POI (the spreadsheet oracle)"
 commands: {build: "cd java && ./mvnw clean verify", kit: "java -jar engine-tck-<v>-cli.jar tck run --engine <jar> --cases <dir> --out <dir>"}
-consumers: [Drishti (the host, from H2), Drishti Risk (engine #1), drishti-engines (first-party engines, from M2)]
+consumers:
+  - "Drishti (the host, from H2)"
+  - "Drishti Risk (engine #1)"
+  - "drishti-engines (first-party engines, from M2)"
 specification: spec/1/SPEC.md
 design: docs/plans/ENGINE_INTEGRATION_DESIGN.md in the Drishti repository
 licence: proprietary (LICENSE)
