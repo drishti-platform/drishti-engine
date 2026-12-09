@@ -5,7 +5,7 @@ summary: >-
   The engine contract of the Drishti family: a small JDK-only API an engine implements, a kit (TCK) that proves an engine keeps it with
   a JDK and nothing else, and the delivery a host shares (one loader per engine JAR, discovery, the compatibility rule in words).
   An engine is a pure, deterministic, explained function from contract tables to tables, built and certified without any host.
-status: 0.1.3, milestone E0/E1 of combined i8; engine-api 0.x until three engines pass (EN-27)
+status: 0.1.3; engine-api 0.x until three engines pass (EN-27)
 coordinates:
   groupId: com.ash.engine
   package: "com.ash.engine (API), com.ash.engine.host, com.ash.engine.tck"
@@ -18,9 +18,9 @@ depends-on:
   - "engine-tck drishti-tools 1.1.0 (tools-xlsx), Rachana 1.3.0 (rachana-core at level 1.2, the EL oracle), Apache POI (the spreadsheet oracle)"
 commands: {build: "cd java && ./mvnw clean verify", kit: "java -jar engine-tck-<v>-cli.jar tck run --engine <jar> --cases <dir> --out <dir>"}
 consumers:
-  - "Drishti (the host, from H2)"
-  - "Drishti Risk (engine #1)"
-  - "drishti-engines (first-party engines, from M2)"
+  - "Drishti (the host)"
+  - "Drishti Risk (the market-risk and ccr engines; the Banking application's pin)"
+  - "drishti-engines (the platform engines)"
 specification: spec/1/SPEC.md
 design: docs/plans/ENGINE_INTEGRATION_DESIGN.md in the Drishti repository
 licence: proprietary (LICENSE)
@@ -105,7 +105,7 @@ The reactor also bans, in any scope, `com.ash.drishti*`, Spring and servlet arti
 
 ## Install and build
 
-The family installs in this order: **Rachana (tag) -> Drishti Tools (tag) -> Drishti Lake (tag) -> Drishti Engine -> Drishti**. A
+The family installs in this order: **Drishti Tools (tag) -> Rachana (tag) -> Drishti Lake (tag) -> Drishti Engine -> Drishti**. A
 consumer builds against a released tag installed into `~/.m2/repository/com/ash/engine/`, never against a branch.
 
 ```text
